@@ -1,0 +1,131 @@
+@import url("https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css");
+
+:root {
+  --bg: #0B1714;
+  --panel: #10221D;
+  --panel-2: #14302A;
+  --line: #24443B;
+  --emerald: #0E3B2E;
+  --gold: #D9B56C;
+  --gold-dim: #B8954E;
+  --text: #ECEFEA;
+  --muted: #9DB0A8;
+  --danger: #E58A7B;
+  --ok: #8FD1A8;
+  --radius: 14px;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Pretendard", -apple-system, "Malgun Gothic", sans-serif;
+  font-size: 15px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+button { font-family: inherit; cursor: pointer; }
+.hidden { display: none !important; }
+
+/* ---------- 가운데 카드 (로그인·차단·로딩) ---------- */
+.center {
+  min-height: 100vh;
+  display: flex; align-items: center; justify-content: center;
+  padding: 24px;
+}
+.card {
+  width: 100%; max-width: 380px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 36px 28px;
+  text-align: center;
+}
+.card img.logo { width: 76px; height: 76px; border-radius: 18px; }
+.card h1 { font-size: 22px; font-weight: 600; margin: 16px 0 4px; letter-spacing: -0.3px; }
+.card p { color: var(--muted); margin: 6px 0; font-size: 14px; }
+.card .email { color: var(--gold); font-weight: 500; word-break: break-all; }
+
+.btn {
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text);
+  border-radius: 10px;
+  padding: 10px 16px;
+  font-size: 14px;
+}
+.btn:hover { border-color: var(--gold-dim); }
+.btn-gold {
+  background: var(--gold); color: #10221D; border-color: var(--gold);
+  font-weight: 600; width: 100%; padding: 13px 16px; margin-top: 22px; font-size: 15px;
+}
+.btn-gold:hover { background: #E3C27E; }
+.btn-small { padding: 6px 10px; font-size: 13px; }
+
+.spinner {
+  width: 28px; height: 28px; margin: 18px auto 0;
+  border: 3px solid var(--line); border-top-color: var(--gold);
+  border-radius: 50%; animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---------- 본 화면 ---------- */
+header.top {
+  position: sticky; top: 0; z-index: 10;
+  display: flex; align-items: center; gap: 12px;
+  padding: 12px 20px;
+  background: rgba(11, 23, 20, 0.92);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--line);
+}
+header.top img { width: 30px; height: 30px; border-radius: 8px; }
+header.top .name { font-weight: 600; font-size: 17px; letter-spacing: -0.3px; }
+header.top .spacer { flex: 1; }
+header.top .who { color: var(--muted); font-size: 13px; }
+.role {
+  font-size: 12px; padding: 2px 8px; border-radius: 999px;
+  border: 1px solid var(--gold-dim); color: var(--gold);
+}
+
+main { max-width: 860px; margin: 0 auto; padding: 24px 20px 60px; }
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 20px;
+  margin-bottom: 16px;
+}
+.panel h2 { font-size: 16px; font-weight: 600; margin: 0 0 12px; }
+.checks { list-style: none; padding: 0; margin: 0; }
+.checks li { padding: 6px 0; border-bottom: 1px dashed var(--line); font-size: 14px; }
+.checks li:last-child { border-bottom: 0; }
+.ok { color: var(--ok); }
+.bad { color: var(--danger); }
+.muted { color: var(--muted); font-size: 13px; }
+
+.row { display: flex; gap: 8px; margin-top: 10px; }
+.row input {
+  flex: 1; min-width: 0;
+  background: var(--bg); color: var(--text);
+  border: 1px solid var(--line); border-radius: 10px;
+  padding: 9px 12px; font-size: 14px; font-family: inherit;
+}
+.row input:focus { outline: none; border-color: var(--gold-dim); }
+.viewer {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px;
+}
+.msg { margin-top: 8px; font-size: 13px; min-height: 18px; }
+
+.tabs-preview { display: flex; flex-wrap: wrap; gap: 6px; }
+.tabs-preview span {
+  font-size: 13px; padding: 5px 10px; border-radius: 999px;
+  background: var(--panel-2); border: 1px solid var(--line); color: var(--muted);
+}
+
+@media (max-width: 600px) {
+  header.top { padding: 10px 14px; }
+  header.top .who { display: none; }
+  main { padding: 16px 12px 40px; }
+}

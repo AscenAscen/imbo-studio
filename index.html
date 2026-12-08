@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>임보 스튜디오</title>
+  <meta name="theme-color" content="#0E3B2E">
+  <link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.json">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="임보 스튜디오">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <!-- 로딩 -->
+  <section id="view-loading" class="center">
+    <div class="card">
+      <img class="logo" src="icons/icon-192.png" alt="">
+      <h1>임보 스튜디오</h1>
+      <div class="spinner"></div>
+    </div>
+  </section>
+
+  <!-- 로그인 -->
+  <section id="view-login" class="center hidden">
+    <div class="card">
+      <img class="logo" src="icons/icon-192.png" alt="">
+      <h1>임보 스튜디오</h1>
+      <p>허용된 계정만 이용할 수 있어요</p>
+      <button id="btn-login" class="btn btn-gold">구글로 로그인</button>
+      <p id="login-msg" class="msg bad"></p>
+    </div>
+  </section>
+
+  <!-- 접근 차단 -->
+  <section id="view-denied" class="center hidden">
+    <div class="card">
+      <img class="logo" src="icons/icon-192.png" alt="">
+      <h1>🔒 접근 권한이 없어요</h1>
+      <p><span id="denied-email" class="email"></span> 계정은</p>
+      <p>허용 목록에 없어요.</p>
+      <button id="btn-switch" class="btn btn-gold">다른 계정으로 로그인</button>
+    </div>
+  </section>
+
+  <!-- 본 화면 -->
+  <section id="view-app" class="hidden">
+    <header class="top">
+      <img src="icons/icon-192.png" alt="">
+      <span class="name">임보 스튜디오</span>
+      <span id="role-badge" class="role"></span>
+      <span class="spacer"></span>
+      <span id="who" class="who"></span>
+      <a class="btn btn-small" href="../apt-dashboard-pro/" target="_blank" rel="noopener">🏙 단지 아틀라스 ↗</a>
+      <button id="btn-logout" class="btn btn-small">로그아웃</button>
+    </header>
+
+    <main>
+      <div class="panel">
+        <h2>✅ 0단계 확인</h2>
+        <ul class="checks" id="checks"></ul>
+      </div>
+
+      <div class="panel" id="panel-access">
+        <h2>👥 허용 목록</h2>
+        <div id="viewer-list"></div>
+        <div class="row" id="add-row">
+          <input id="viewer-input" type="email" placeholder="허용할 구글 이메일 입력">
+          <button id="btn-add" class="btn">+ 추가</button>
+        </div>
+        <p class="muted">허용한 사람은 <b>보기만</b> 할 수 있어요. 수정은 주인만 가능해요.</p>
+        <p id="access-msg" class="msg"></p>
+      </div>
+
+      <div class="panel">
+        <h2>🧭 앞으로 만들 탭</h2>
+        <div class="tabs-preview">
+          <span>👥 인구</span><span>🏢 직장</span><span>🚇 교통</span><span>🏫 학군</span>
+          <span>🌳 환경</span><span>🏗 공급</span><span>🚀 호재</span>
+          <span>❓ 질문·강의</span><span>💭 생각</span><span>📝 임보작성</span><span>⚙ 설정</span>
+        </div>
+        <p class="muted" style="margin-top:12px">1단계부터 하나씩 채워 나가요.</p>
+      </div>
+    </main>
+  </section>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
