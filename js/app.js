@@ -116,6 +116,7 @@ async function start() {
     if (isOwner() && !S.maintained && !snap.metadata.fromCache) { S.maintained = true; maintenance(); }
   }, (err) => toast("카드를 불러오지 못했어요: " + err.code, true));
 
+  if (isOwner()) subscribeReports();
   if (isOwner()) {
     S.unsubNews = F.onSnapshot(F.collection(db, "imbo_news"), (snap) => {
       snap.docChanges().forEach((ch) => {
@@ -330,7 +331,7 @@ function listHTML(cards, terms, emptyMsg) {
         ${sn && (c.title || terms || c.type === "excel") ? `<div class="sn">${sn}</div>` : ""}
         <div class="meta">${chips(c)}</div>
       </div>
-      <div class="side">${c.private ? "🔒 " : ""}${fmtDate(c.updatedAt || c.createdAt)}</div>
+      <div class="side">${c.private ? "🔒 " : ""}${fmtDate(c.updatedAt || c.createdAt)}${isOwner() ? `<button class="bk" data-bask="${c.id}" title="임보에 담기">🧺</button>` : ""}</div>
     </div>`;
   }).join("")}</div>`;
 }
@@ -470,10 +471,6 @@ function viewUntagged() {
     ${listHTML(cards, null, "모든 카드에 꼬리표가 붙어 있어요 👍")}`;
 }
 
-function viewReport() {
-  return `<div class="head"><h2>📝 임보작성</h2></div>
-    <div class="empty">임보 작성 화면은 마지막 단계(6단계)에서 만들어요.<br>그때까지 카드를 차곡차곡 모아 주세요.</div>`;
-}
 
 // 검색 결과
 function viewSearch() {
@@ -586,6 +583,11 @@ function viewSettings() {
 function bindContent() {
   const c = $("content");
   c.querySelectorAll(".item[data-id]").forEach((el) => el.onclick = () => openCard(S.cards.get(el.dataset.id)));
+  c.querySelectorAll("[data-bask]").forEach((b) => b.onclick = (e) => {
+    e.stopPropagation();
+    const cd = S.cards.get(b.dataset.bask);
+    if (cd) openBasket({ kind: "card", id: cd.id, title: cardTitle(cd) }, defaultSec(cd));
+  });
   c.querySelectorAll("[data-upload]").forEach((b) => b.onclick = () => openUpload({ locs: b.dataset.upload ? [b.dataset.upload] : [] }));
   c.querySelectorAll(".xhit").forEach((el) => el.onclick = () => {
     S.xt = { id: el.dataset.xid, sheet: +el.dataset.xs, q: S.q, sort: -1, dir: 1, page: 0, regionOnly: false };
@@ -595,6 +597,7 @@ function bindContent() {
   bindHojae();
   bindNews();
   bindAuto();
+  if (route().v === "report" && !S.q.trim()) bindReport();
   c.querySelectorAll("[data-new]").forEach((b) => b.onclick = () => openCard(null, { type: b.dataset.new, locs: b.dataset.loc ? [b.dataset.loc] : [], region: b.dataset.loc && S.region ? S.region : "" }));
   c.querySelectorAll("[data-qt]").forEach((b) => b.onclick = () => { S.qType = b.dataset.qt; render(); });
   c.querySelectorAll("[data-restore]").forEach((b) => b.onclick = () => updateCard(b.dataset.restore, { deleted: false, deletedAt: null }, "되살렸어요"));
@@ -728,7 +731,7 @@ function openCard(card, preset = {}) {
       <label class="chk"><input type="checkbox" id="c-private" ${c.private ? "checked" : ""}> 🔒 나만 보기 <span class="muted">(허용한 사람에게 안 보여요)</span></label>
     </div>
     <div class="sheet-f">
-      ${card ? `<button class="btn danger" id="c-del">🗑 휴지통으로</button>` : ""}
+      ${card ? `<button class="btn danger" id="c-del">🗑</button><button class="btn" id="c-bask">🧺 담기</button>` : ""}
       <span class="spacer"></span>
       <button class="btn" data-close>취소</button>
       <button class="btn btn-gold-s" id="c-save">저장</button>
@@ -860,6 +863,8 @@ function openCard(card, preset = {}) {
   sheet.querySelectorAll("textarea").forEach((ta) => ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) doSave(); }));
   const del = $("c-del");
   if (del) del.onclick = async () => { await updateCard(card.id, { deleted: true, deletedAt: Date.now() }, "휴지통으로 옮겼어요 (30일 보관)"); closeModal(); };
+  const bk = $("c-bask");
+  if (bk) bk.onclick = () => { closeModal(); openBasket({ kind: "card", id: card.id, title: cardTitle(card) }, defaultSec(card)); };
   setTimeout(() => (card ? $("c-body") : $("c-title")).focus(), 50);
 }
 
@@ -1104,6 +1109,7 @@ function viewExcel(id) {
       ${t.q || t.sort >= 0 ? `<button class="btn btn-small" id="x-reset">초기화</button>` : ""}
       <span class="muted">${rows.length.toLocaleString()} / ${sh.rowCount.toLocaleString()}줄</span>
       <button class="btn btn-small" id="x-down">⬇ 엑셀로 내려받기</button>
+      ${isOwner() ? `<button class="btn btn-small" id="x-bask">🧺 이 표 담기</button>` : ""}
     </div>
     <div class="xwrap"><table class="xt">
       <thead><tr><th class="rn">줄</th>${sh.headers.map((h, j) => `<th data-xsort="${j}" class="${t.sort === j ? "on" : ""}">${esc(h)}${t.sort === j ? (t.dir > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr></thead>
@@ -1149,6 +1155,15 @@ function bindExcel() {
     const out = rows.map((r) => Object.fromEntries(sh.headers.map((h, j) => [h, r[j + 2]])));
     if (!out.length) return toast("내려받을 줄이 없어요", true);
     try { await B.downloadExcel(out, sh.name.slice(0, 30)); } catch (e) { toast(e.message, true); }
+  };
+  const xb = $("x-bask");
+  if (xb) xb.onclick = () => {
+    const sh = card.sheets[S.xt.sheet];
+    const { rows } = filteredRows(card);
+    if (!rows.length) return toast("담을 줄이 없어요", true);
+    openBasket({ kind: "table", title: `${card.title}${card.sheets.length > 1 ? " › " + sh.name : ""}${S.xt.q ? ` ("${S.xt.q}")` : ""}`,
+      headers: sh.headers.slice(0, 10), rows: rows.slice(0, 15).map((r) => r.slice(2, 12).map((v) => String(v ?? ""))),
+      src: `${card.title}${card.baseDate ? ` (기준 ${card.baseDate})` : ""}` }, defaultSec(card));
   };
   const meta = $("x-meta"); if (meta) meta.onclick = () => openExcelMeta(card);
   const repl = $("x-replace"); if (repl) repl.onclick = () => openUpload({}, card);
@@ -1762,7 +1777,7 @@ function openHojae(card, preset = {}) {
     ${ro ? "" : `<div class="row2"><label class="chk"><input type="checkbox" id="h-star" ${c.star ? "checked" : ""}> ⭐ 중요</label>
       <label class="chk"><input type="checkbox" id="h-private" ${c.private ? "checked" : ""}> 🔒 나만 보기</label></div>`}
     <div class="sheet-f">
-      ${card && !ro ? `<button class="btn danger" id="h-del">🗑</button><button class="btn" id="h-map">🗺 지도에 그리기</button>` : ""}
+      ${card && !ro ? `<button class="btn danger" id="h-del">🗑</button><button class="btn" id="h-map">🗺 지도에 그리기</button><button class="btn" id="h-bask">🧺 담기</button>` : ""}
       <span class="spacer"></span>
       <button class="btn" data-close>${ro ? "닫기" : "취소"}</button>
       ${ro ? "" : `<button class="btn btn-gold-s" id="h-save">저장</button>`}
@@ -1834,6 +1849,8 @@ function openHojae(card, preset = {}) {
   };
   const del = $("h-del");
   if (del) del.onclick = async () => { await updateCard(card.id, { deleted: true, deletedAt: Date.now() }, "휴지통으로 옮겼어요 (30일 보관)"); closeModal(); };
+  const hb = $("h-bask");
+  if (hb) hb.onclick = () => { closeModal(); openBasket({ kind: "card", id: card.id, title: card.title }, "hojae"); };
   const mp = $("h-map");
   if (mp) mp.onclick = () => { closeModal(); S.hv.view = "map"; S.hv.drawId = card.id; S.hv.kind = ""; if (location.hash !== "#/loc/hojae") location.hash = "#/loc/hojae"; else render(); };
   setTimeout(() => (card ? null : $("h-title").focus()), 50);
@@ -2005,6 +2022,9 @@ function popAuto() {
   const yrs = Math.round((+last[0].slice(0, 4) + (+last[0].slice(4) / 12)) - (+first[0].slice(0, 4) + 1));
   const summary = `${label} 인구 ${man(last[1][0])}명, ${yrs}년간 ${sgnPct(pP)} · 세대수 ${man(last[1][1])} (${sgnPct(pH)})`;
   S.popSummary = { region: S.region, text: summary, ym: last[0], src: own.source };
+  const useHH = S.popMode === "hh";
+  S.popSnap = { title: `인구 — ${label}${useHH ? " 세대수" : ""}`, text: summary, src: `${own.source} (${last[0].slice(0, 4)}.${last[0].slice(4)} 기준)`,
+    chart: { name: useHH ? "세대수" : "인구", labels: series.map((x) => yl(x[0])), values: series.map((x) => x[1][useHH ? 1 : 0]) } };
   let chart;
   if (S.popMode === "hh") chart = barChart(series.map((s) => yl(s[0])), series.map((s) => s[1][1]), { zoom: true, color: "#7FB3E0" });
   else if (S.popMode === "dong") {
@@ -2027,7 +2047,10 @@ function schoolAuto() {
   const rp = regParts(S.region);
   const rows = d.s.filter((r) => r[0] === rp.sidoS && r[1] === rp.sgg).sort((a, b) => b[3] - a[3]);
   const sc = S.sc && S.sc.region === S.region ? S.sc : null;
-  return `<div class="panel"><h3>🏫 ${esc(regionLabel(S.region))} 중학교 <span class="muted">${rows.length}곳 · 학업성취도 높은 순</span></h3>
+  S.schoolSnap = rows.length ? { title: `학군 — ${regionLabel(S.region)} 중학교 (학업성취도 순)`, headers: ["학교", "학업성취도", "특목고 진학률"],
+    rows: [...(sc && sc.near ? sc.near.filter((n) => n.row).map((n) => [`★ ${n.name} (${sc.apt.name} ${kmTxt(n.km)})`, n.row[3] + "%", n.row[4] + "%"]) : []), ...rows.slice(0, 10).map((r) => [r[2], r[3] + "%", r[4] + "%"])],
+    src: "아실(2016), 정리: 바람숲" } : null;
+  return `<div class="panel"><div class="filters"><h3 class="nomb">🏫 ${esc(regionLabel(S.region))} 중학교 <span class="muted">${rows.length}곳 · 학업성취도 높은 순</span></h3><span class="spacer"></span>${rows.length && isOwner() ? `<button class="btn btn-small" data-basket="school">🧺 담기</button>` : ""}</div>
     <div class="filters"><input id="sc-apt" placeholder="🏢 단지 이름 → 가장 가까운 중학교 찾기" value="${esc(sc ? sc.q : "")}"><button class="btn btn-small" id="sc-find">찾기</button></div>
     <div id="sc-out">${sc ? scOutHTML(sc, d) : ""}</div>
     ${rows.length ? `<div class="tablewrap"><table class="qt"><thead><tr><th>학교</th><th>학업성취도</th><th>특목고 진학률</th><th>응시자수</th></tr></thead><tbody>
@@ -2056,7 +2079,10 @@ function supplyAuto() {
   const need = popV ? Math.round(popV * 0.005) : 0;
   const ymNow = Y * 100 + new Date().getMonth() + 1;
   const up = items.filter((i) => i.mv >= ymNow).sort((a, b) => a.mv - b.mv);
+  S.supSnap = null;
   S.supSummary = { region: S.region, text: `${regionLabel(S.region)} 입주 물량 ${ys.map((y, i) => `${y} ${sums[i].toLocaleString()}`).join(" · ")}세대${need ? ` (적정 수요 약 ${need.toLocaleString()}세대/년)` : ""}` };
+  S.supSnap = { title: `공급 — ${regionLabel(S.region)} 입주 물량`, text: S.supSummary.text, src: `청약홈 분양 정보 (단지 아틀라스, ${d.asOf})`,
+    chart: { name: "입주 세대수", labels: ys.map(String), values: sums, ref: need } };
   return `<div class="panel"><div class="filters"><h3 class="nomb">🏗 ${esc(regionLabel(S.region))} 연도별 입주 물량</h3><span class="spacer"></span>
       <label class="chk small"><input type="checkbox" id="sup-rent" ${S.supRent ? "checked" : ""}> 임대 포함</label><button class="btn btn-small" data-basket="supply">🧺 담기</button></div>
     ${barChart(ys.map(String), sums, { fmt: (v) => v.toLocaleString(), ref: need, refLabel: need ? `적정 수요 ${need.toLocaleString()} (인구×0.5%)` : "", colors: ys.map((y) => (y < Y ? "#5f7f74" : y === Y ? "#D9B56C" : "#F0A04B")) })}
@@ -2258,7 +2284,7 @@ async function envFind() {
   const label = { mart: "🛒 대형마트", hosp: "🏥 종합병원", sb: "☕ 스타벅스" };
   const rl = r >= 1000 ? r / 1000 + "km" : r + "m";
   const text = rows.map((x) => `${label[x.kind].slice(2)} ${x.n}${x.more ? "+" : ""}곳${x.near ? ` (가장 가까운 곳 ${kmTxt(x.near.distance / 1000)})` : ""}`).join(" · ");
-  S.envSummary = { text: `${a.name} 반경 ${rl}: ${text}` };
+  S.envSummary = { apt: a.name, text: `${a.name} 반경 ${rl}: ${text}` };
   S.env = { q, r, apt: a, out: `<div class="panel inner"><b>🏢 ${esc(a.name)}</b> <span class="muted">${esc(a.addr)} · 반경 ${rl}</span>
     <div class="list mt">${rows.map((x) => `<div class="item"><div class="ic">${label[x.kind].slice(0, 2)}</div><div class="main"><div class="ttl">${label[x.kind].slice(2)} <b>${x.n}${x.more ? "+" : ""}곳</b></div>
       ${x.near ? `<div class="sn">가장 가까운 곳: ${esc(x.near.place_name)}${x.near.hk ? ` (${esc(x.near.hk)})` : ""}</div>` : `<div class="sn">5km 안에 없음</div>`}</div>
@@ -2308,7 +2334,341 @@ function bindAuto() {
     ext("hosp");
     initEnvMap();
   }
-  c.querySelectorAll("[data-basket]").forEach((b) => b.onclick = () => toast("🧺 담기는 6단계(임보 작성)에서 열려요. 지금은 요약 문장을 복사해 카드에 붙여 두세요."));
+  c.querySelectorAll("[data-basket]").forEach((b) => b.onclick = () => {
+    const it = snapFor(b.dataset.basket);
+    if (!it) return toast("먼저 자료를 화면에 띄워 주세요", true);
+    openBasket(it, b.dataset.basket);
+  });
+}
+
+// ───────── 6단계: 📝 임보 작성 ─────────
+const SECS = [["pop", "👥", "인구"], ["job", "🏢", "직장"], ["traffic", "🚇", "교통"], ["school", "🏫", "학군"], ["env", "🌳", "환경"],
+  ["supply", "🏗", "공급"], ["hojae", "🚀", "호재"], ["etc", "📎", "기타"], ["conclusion", "🎯", "결론"]];
+const SEC = Object.fromEntries(SECS.map(([k, i, n]) => [k, { i, n }]));
+S.reports = new Map(); S.rpSec = "pop";
+const activeRep = () => S.reports.get(localStorage.getItem("imbo.report") || "") || [...S.reports.values()].sort((a, b) => b.updatedAt - a.updatedAt)[0] || null;
+const setActive = (id) => localStorage.setItem("imbo.report", id);
+const emptySections = () => Object.fromEntries(SECS.map(([k]) => [k, { items: [], text: "", done: false }]));
+const repSec = (r, k) => (r.sections && r.sections[k]) || { items: [], text: "", done: false };
+
+function subscribeReports() {
+  if (!isOwner() || S.unsubRep) return;
+  S.unsubRep = F.onSnapshot(F.collection(db, "imbo_reports"), (snap) => {
+    snap.docChanges().forEach((ch) => {
+      if (ch.type === "removed") S.reports.delete(ch.doc.id);
+      else S.reports.set(ch.doc.id, { id: ch.doc.id, ...ch.doc.data() });
+    });
+    if (route().v === "report" && !document.activeElement?.matches?.("#rp-text")) render();
+  }, () => {});
+}
+
+// 카드가 들어갈 기본 칸
+function defaultSec(c) {
+  if (c.type === "hojae") return "hojae";
+  const k = (c.locs || []).find((x) => SEC[x] && x !== "hojae");
+  if (k) return k;
+  if ((c.locs || []).includes("hojae")) return "hojae";
+  return c.type === "thought" ? "conclusion" : "etc";
+}
+
+async function createReport(data) {
+  const ref = F.doc(F.collection(db, "imbo_reports"));
+  const now = Date.now();
+  await F.setDoc(ref, { title: data.title, region: data.region || "", ym: data.ym, sections: emptySections(), thoughtId: "", createdAt: now, updatedAt: now });
+  setActive(ref.id);
+  S.reports.set(ref.id, { id: ref.id, title: data.title, region: data.region, ym: data.ym, sections: emptySections(), createdAt: now, updatedAt: now });
+  return ref.id;
+}
+function reportForm(r) {
+  return `<div class="lbl">임보 이름</div><input id="rf-title" class="inp" value="${esc(r ? r.title : (S.region ? regionLabel(S.region) + " 임장보고서" : "임장보고서"))}">
+    <div class="grid2"><div><div class="lbl">지역</div><select id="rf-region" class="inp"></select></div>
+    <div><div class="lbl">월</div><input id="rf-ym" class="inp" type="month" value="${esc(r ? r.ym : B.todayKST().slice(0, 7))}"></div></div>`;
+}
+function openNewReport(after) {
+  openModal(`<div class="sheet-h">📝 새 임보<button class="x" data-close>✕</button></div>${reportForm(null)}
+    <div class="sheet-f"><span class="spacer"></span><button class="btn" data-close>취소</button><button class="btn btn-gold-s" id="rf-go">만들기</button></div>`);
+  buildRegionSelect($("rf-region"), S.region, true);
+  $("rf-region").options[0].textContent = "지역 고르기";
+  $("rf-go").onclick = async () => {
+    const title = $("rf-title").value.trim();
+    if (!title) return toast("임보 이름을 적어 주세요", true);
+    const id = await createReport({ title, region: $("rf-region").value, ym: $("rf-ym").value || B.todayKST().slice(0, 7) });
+    closeModal(); toast("새 임보를 만들었어요");
+    after ? after(id) : render();
+  };
+}
+
+// 🧺 담기 창 — item: {kind:'card', id} | {kind:'snap', ...} | {kind:'table', ...}
+function openBasket(item, sec) {
+  if (!isOwner()) return;
+  const reps = [...S.reports.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+  if (!reps.length) { openNewReport(() => openBasket(item, sec)); return; }
+  const act = activeRep();
+  const name = item.kind === "card" ? cardTitle(S.cards.get(item.id) || { title: item.title }) : item.title;
+  const card = item.kind === "card" ? S.cards.get(item.id) : null;
+  const weak = card && card.type === "hojae" && levelOf(card) < 4;
+  openModal(`<div class="sheet-h">🧺 임보에 담기<button class="x" data-close>✕</button></div>
+    <p><b>${esc(name)}</b></p>
+    ${weak ? `<div class="similar">⚠ 착공 전 호재라 <b>참고</b> 표시를 붙여 담아요.</div>` : ""}
+    <div class="grid2"><div><div class="lbl">어느 임보에</div><select id="bk-rep" class="inp">${reps.map((r) => `<option value="${r.id}" ${act && act.id === r.id ? "selected" : ""}>${esc(r.title)} (${esc(r.ym || "")})</option>`).join("")}</select></div>
+      <div><div class="lbl">목차 칸</div><select id="bk-sec" class="inp">${SECS.map(([k, i, n]) => `<option value="${k}" ${sec === k ? "selected" : ""}>${i} ${n}</option>`).join("")}</select></div></div>
+    <div class="sheet-f"><button class="btn" id="bk-new">+ 새 임보</button><span class="spacer"></span><button class="btn" data-close>취소</button><button class="btn btn-gold-s" id="bk-go">담기</button></div>`);
+  $("bk-new").onclick = () => openNewReport(() => openBasket(item, sec));
+  $("bk-go").onclick = async () => {
+    const rid = $("bk-rep").value, k = $("bk-sec").value;
+    const r = S.reports.get(rid);
+    const s = repSec(r, k);
+    if (item.kind === "card" && s.items.some((x) => x.kind === "card" && x.id === item.id)) { toast("이미 담겨 있어요", true); return; }
+    const it = { ...item, at: Date.now(), ...(weak ? { ref: true } : {}) };
+    try {
+      await F.updateDoc(F.doc(db, "imbo_reports", rid), { [`sections.${k}`]: { ...s, items: [...s.items, it] }, updatedAt: Date.now() });
+      setActive(rid); closeModal(); toast(`🧺 ${SEC[k].n} 칸에 담았어요`);
+    } catch (e) { toast("담기 실패: " + e.code, true); }
+  };
+}
+
+// 화면
+function itemText(it) {
+  if (it.kind === "card") {
+    const c = S.cards.get(it.id);
+    if (!c) return it.title || "(지워진 카드)";
+    if (c.type === "hojae") return `${c.title} — ${c.stage || ""}${c.planNow ? `, 예정 ${c.planNow}` : ""}${c.body ? ". " + c.body : ""}`;
+    const ans = (c.answers || []).find((a) => a.text);
+    return `${cardTitle(c)}${c.body ? " — " + c.body : ans ? " — " + ans.text : ""}`;
+  }
+  if (it.kind === "table") return `${it.title}: ${it.rows.slice(0, 5).map((r) => r.join(" ")).join(" / ")}`;
+  return it.text || it.title;
+}
+function itemSrc(it) {
+  if (it.kind === "card") {
+    const c = S.cards.get(it.id);
+    if (!c) return "";
+    if (c.type === "hojae") return (c.sources || []).map((s) => s.title || s.url).join(", ");
+    if (c.type === "excel") return `${c.title}${c.baseDate ? ` (기준 ${c.baseDate})` : ""}`;
+    if (c.type === "lecture") return cardTitle(c);
+    if (c.type === "question") return c.lecture || (c.answers || []).map((a) => a.who).filter(Boolean).join(", ");
+    return "";
+  }
+  return it.src || "";
+}
+function viewReport() {
+  if (!isOwner()) return `<div class="head"><h2>📝 임보작성</h2></div><div class="empty">임보는 주인만 볼 수 있어요.</div>`;
+  const reps = [...S.reports.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+  if (!reps.length) return `<div class="head"><h2>📝 임보작성</h2></div>
+    <div class="empty">아직 임보가 없어요.<br><button class="btn btn-gold-s mt" id="rp-new">+ 새 임보 만들기</button>
+    <p class="muted">카드나 그래프의 🧺 담기를 누르면 목차별로 자료가 모여요.</p></div>`;
+  const r = activeRep();
+  const k = S.rpSec;
+  const st = (key) => { const s = repSec(r, key); return s.done ? "✅" : s.text.trim() ? "✍" : s.items.length ? "🧺" : "☐"; };
+  const doneN = SECS.filter(([key]) => repSec(r, key).done).length;
+  const s = repSec(r, k);
+  const items = s.items;
+  const crit = SEC[k] && LOC[k] ? S.criteria[k] : "";
+  return `
+    <div class="head"><h2>📝 임보작성</h2><div class="btns">
+      <select id="rp-sel" class="sel">${reps.map((x) => `<option value="${x.id}" ${x.id === r.id ? "selected" : ""}>${esc(x.title)} (${esc(x.ym || "")})</option>`).join("")}</select>
+      <button class="btn btn-small" id="rp-new">+ 새 임보</button><button class="btn btn-small" id="rp-edit">✏</button><button class="btn btn-small danger" id="rp-del">🗑</button>
+      <button class="btn btn-small btn-gold-s" id="rp-ppt">⬇ PPT로 내보내기</button></div></div>
+    <div class="prog"><div class="bar"><i style="width:${(doneN / SECS.length) * 100}%"></i></div><span class="muted">작성 완료 ${doneN}/${SECS.length} · ${esc(regionLabel(r.region) || "지역 없음")} · ${esc(r.ym || "")}</span></div>
+    <div class="rp">
+      <div class="rp-toc">${SECS.map(([key, i, n]) => `<button class="toc ${key === k ? "on" : ""}" data-sec="${key}"><span>${st(key)}</span> ${i} ${n} <span class="muted">${repSec(r, key).items.length || ""}</span></button>`).join("")}</div>
+      <div class="rp-items">
+        <h3 class="h0">🧺 담은 자료 <span class="muted">${items.length}</span></h3>
+        ${items.length ? `<div class="list">${items.map((it, idx) => {
+          const c = it.kind === "card" ? S.cards.get(it.id) : null;
+          const icon = it.kind === "card" ? (c ? (TYPES[c.type] || TYPES.memo)[0] : "🗑") : it.kind === "table" ? "📋" : "📊";
+          return `<div class="item rpi">
+            <div class="ic">${icon}</div>
+            <div class="main"><div class="ttl">${it.ref ? `<span class="chip warnc">참고</span> ` : ""}${esc(it.kind === "card" ? (c ? cardTitle(c) : it.title || "(지워진 카드)") : it.title)}</div>
+              <div class="sn">${esc(itemText(it).slice(0, 160))}</div>
+              ${it.kind === "table" ? `<div class="xwrap small"><table class="xt"><thead><tr>${it.headers.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${it.rows.slice(0, 5).map((row) => `<tr>${row.map((v) => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : ""}
+              ${itemSrc(it) ? `<div class="muted small">출처: ${esc(itemSrc(it))}</div>` : ""}
+              <div class="row wrap">
+                <button class="btn btn-small" data-ins="${idx}">↘ 글에 넣기</button>
+                ${c ? `<button class="btn btn-small" data-open="${c.id}">열기</button>` : ""}
+                <select class="mini" data-mv="${idx}"><option value="">칸 옮기기</option>${SECS.filter(([x]) => x !== k).map(([x, i, n]) => `<option value="${x}">${i} ${n}</option>`).join("")}</select>
+                <button class="btn btn-small danger" data-rm="${idx}">빼기</button>
+              </div></div></div>`;
+        }).join("")}</div>` : `<div class="empty small-empty">아직 담은 자료가 없어요.<br><span class="muted">${LOC[k] ? `<a class="lnk" href="#/loc/${k === "hojae" ? "hojae" : k}">${SEC[k].i} ${SEC[k].n} 탭</a>에서 카드나 그래프의 🧺 담기를 눌러 주세요.` : "카드의 🧺 담기로 모아 주세요."}</span></div>`}
+      </div>
+      <div class="rp-write">
+        <h3 class="h0">✍ ${SEC[k].i} ${SEC[k].n} — 내 글</h3>
+        ${crit ? `<details class="hist"><summary>📌 내 판단 기준 보기</summary><div class="hitem">${esc(crit).replace(/\n/g, "<br>")}</div></details>` : ""}
+        <textarea id="rp-text" class="inp" rows="16" placeholder="${k === "conclusion" ? "결론: 이 지역을 어떻게 보는지, 투자 판단과 리스크를 적어 주세요" : "담은 자료를 보며 이 칸의 내용을 정리해 주세요"}">${esc(s.text)}</textarea>
+        <div class="row wrap"><label class="chk"><input type="checkbox" id="rp-done" ${s.done ? "checked" : ""}> ✅ 작성 완료</label>
+          <span class="muted small" id="rp-saved"></span>
+          ${k === "conclusion" ? `<span class="spacer"></span><button class="btn btn-small" id="rp-thought">💭 생각정리로 저장</button>` : ""}</div>
+      </div>
+    </div>`;
+}
+
+async function saveSec(r, k, patch) {
+  const s = { ...repSec(r, k), ...patch };
+  await F.updateDoc(F.doc(db, "imbo_reports", r.id), { [`sections.${k}`]: s, updatedAt: Date.now() });
+  r.sections = { ...(r.sections || {}), [k]: s };
+}
+function bindReport() {
+  const c = $("content");
+  const nb = $("rp-new"); if (nb) nb.onclick = () => openNewReport();
+  if (!$("rp-sel")) return;
+  const r = activeRep(), k = S.rpSec;
+  $("rp-sel").onchange = (e) => { setActive(e.target.value); render(); };
+  c.querySelectorAll("[data-sec]").forEach((b) => b.onclick = () => { S.rpSec = b.dataset.sec; render(); });
+  $("rp-edit").onclick = () => {
+    openModal(`<div class="sheet-h">✏ 임보 정보<button class="x" data-close>✕</button></div>${reportForm(r)}
+      <div class="sheet-f"><span class="spacer"></span><button class="btn" data-close>취소</button><button class="btn btn-gold-s" id="rf-go">저장</button></div>`);
+    buildRegionSelect($("rf-region"), r.region, true);
+    $("rf-go").onclick = async () => {
+      await F.updateDoc(F.doc(db, "imbo_reports", r.id), { title: $("rf-title").value.trim() || r.title, region: $("rf-region").value, ym: $("rf-ym").value, updatedAt: Date.now() });
+      closeModal(); toast("저장했어요");
+    };
+  };
+  $("rp-del").onclick = async () => {
+    if (!confirm(`"${r.title}" 임보를 지울까요? 담은 카드 자체는 지워지지 않아요.`)) return;
+    await F.deleteDoc(F.doc(db, "imbo_reports", r.id)); S.reports.delete(r.id); localStorage.removeItem("imbo.report"); toast("지웠어요"); render();
+  };
+  const ta = $("rp-text");
+  let tm;
+  ta.oninput = () => {
+    $("rp-saved").textContent = "저장 중…";
+    clearTimeout(tm);
+    tm = setTimeout(async () => { try { await saveSec(r, k, { text: ta.value }); $("rp-saved").textContent = "✓ 저장됨"; } catch (e) { $("rp-saved").textContent = "저장 실패: " + e.code; } }, 700);
+  };
+  ta.onblur = () => { clearTimeout(tm); if (ta.value !== repSec(r, k).text) saveSec(r, k, { text: ta.value }).then(() => { $("rp-saved") && ($("rp-saved").textContent = "✓ 저장됨"); }); };
+  $("rp-done").onchange = (e) => saveSec(r, k, { done: e.target.checked, text: ta.value }).then(render);
+  c.querySelectorAll("[data-ins]").forEach((b) => b.onclick = () => {
+    const it = repSec(r, k).items[+b.dataset.ins];
+    const add = "· " + itemText(it) + (itemSrc(it) ? ` (출처: ${itemSrc(it)})` : "");
+    ta.value = ta.value ? ta.value.replace(/\s*$/, "") + "\n" + add : add;
+    ta.dispatchEvent(new Event("input")); ta.focus();
+  });
+  c.querySelectorAll("[data-open]").forEach((b) => b.onclick = () => openCard(S.cards.get(b.dataset.open)));
+  c.querySelectorAll("[data-rm]").forEach((b) => b.onclick = async () => {
+    const items = [...repSec(r, k).items]; items.splice(+b.dataset.rm, 1);
+    await saveSec(r, k, { items, text: ta.value }); render();
+  });
+  c.querySelectorAll("[data-mv]").forEach((sel) => sel.onchange = async () => {
+    const to = sel.value; if (!to) return;
+    const items = [...repSec(r, k).items]; const [it] = items.splice(+sel.dataset.mv, 1);
+    await saveSec(r, k, { items, text: ta.value });
+    await saveSec(r, to, { items: [...repSec(r, to).items, it] });
+    toast(`${SEC[to].n} 칸으로 옮겼어요`); render();
+  });
+  const th = $("rp-thought"); if (th) th.onclick = () => conclusionToThought(r, ta.value, true);
+  $("rp-ppt").onclick = () => exportPPT(r);
+}
+
+// 결론 → 💭 생각정리 카드 (이미 있으면 고치고, 예전 생각은 남김)
+async function conclusionToThought(r, text, announce) {
+  const body = String(text || "").trim();
+  if (!body) { if (announce) toast("결론을 먼저 적어 주세요", true); return; }
+  const title = `${r.title} 결론`;
+  const prev = r.thoughtId && S.cards.get(r.thoughtId);
+  if (prev && !prev.deleted) {
+    if (prev.body === body) { if (announce) toast("이미 같은 내용으로 저장돼 있어요"); return; }
+    const history = [{ title: prev.title || "", body: prev.body, at: prev.updatedAt || prev.createdAt }, ...(prev.history || [])].slice(0, 50);
+    await saveCard(prev.id, { title, body, history, region: r.region || prev.region || "" });
+  } else {
+    const ref = F.doc(F.collection(db, "imbo_cards"));
+    const now = Date.now();
+    await F.setDoc(ref, { type: "thought", title, body, locs: [], region: r.region || "", free: ["임보결론"], links: [], history: [], star: false, private: true, deleted: false, deletedAt: null, createdAt: now, updatedAt: now });
+    await F.updateDoc(F.doc(db, "imbo_reports", r.id), { thoughtId: ref.id });
+  }
+  if (announce) toast("💭 생각정리에 저장했어요 (🔒 나만 보기)");
+}
+
+// ⬇ PPT
+let pptReady = null;
+function loadPPT() {
+  if (window.PptxGenJS) return Promise.resolve();
+  if (!pptReady) pptReady = new Promise((ok, bad) => {
+    const s = document.createElement("script");
+    s.src = "https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js";
+    s.onload = ok; s.onerror = () => { pptReady = null; bad(new Error("PPT 도구를 불러오지 못했어요")); };
+    document.head.appendChild(s);
+  });
+  return pptReady;
+}
+async function exportPPT(r) {
+  const btn = $("rp-ppt"); if (btn) { btn.disabled = true; btn.textContent = "만드는 중…"; }
+  try {
+    const ta = $("rp-text");
+    if (ta && ta.value !== repSec(r, S.rpSec).text) await saveSec(r, S.rpSec, { text: ta.value });
+    await loadPPT();
+    const P = new window.PptxGenJS();
+    P.layout = "LAYOUT_WIDE";
+    const G = "0E3B2E", GOLD = "D9B56C", INK = "1F2A27", MUTE = "6B7A75", FONT = "맑은 고딕";
+    const region = regionLabel(r.region) || "";
+    // 표지
+    const t = P.addSlide();
+    t.background = { color: G };
+    t.addText(r.title, { x: 0.8, y: 2.3, w: 11.7, h: 1.2, fontSize: 40, bold: true, color: "FFFFFF", fontFace: FONT });
+    t.addText(`${region}${region && r.ym ? " · " : ""}${r.ym ? r.ym.replace("-", "년 ") + "월" : ""}`, { x: 0.8, y: 3.5, w: 11.7, h: 0.6, fontSize: 20, color: GOLD, fontFace: FONT });
+    t.addText("임보 스튜디오", { x: 0.8, y: 6.6, w: 6, h: 0.4, fontSize: 12, color: "9DB0A8", fontFace: FONT });
+    // 목차
+    const used = SECS.filter(([k]) => { const s = repSec(r, k); return s.items.length || s.text.trim(); });
+    const toc = P.addSlide();
+    head(toc, "목차");
+    toc.addText(used.map(([k, , n], i) => ({ text: `${i + 1}. ${n}`, options: { breakLine: true } })), { x: 0.9, y: 1.4, w: 11, h: 5.4, fontSize: 22, color: INK, fontFace: FONT, valign: "top", paraSpaceAfter: 10 });
+    function head(sl, title) {
+      sl.background = { color: "FFFFFF" };
+      sl.addShape(P.ShapeType.rect, { x: 0, y: 0, w: 13.33, h: 0.95, fill: { color: G } });
+      sl.addText(title, { x: 0.5, y: 0.12, w: 12.3, h: 0.7, fontSize: 24, bold: true, color: "FFFFFF", fontFace: FONT });
+    }
+    const foot = (sl, srcs) => { if (srcs.length) sl.addText("출처: " + [...new Set(srcs)].join(" · ").slice(0, 400), { x: 0.5, y: 6.85, w: 12.3, h: 0.5, fontSize: 9, color: MUTE, fontFace: FONT }); };
+    used.forEach(([k, , n], si) => {
+      const s = repSec(r, k);
+      const title = `${si + 1}. ${n}`;
+      const charts = s.items.filter((it) => it.kind === "snap" && it.chart);
+      const tables = s.items.filter((it) => it.kind === "table");
+      const others = s.items.filter((it) => !(it.kind === "snap" && it.chart) && it.kind !== "table");
+      const srcs = s.items.map(itemSrc).filter(Boolean);
+      // 본문 + 자료 목록
+      const chunk = (arr, n2) => arr.length ? Array.from({ length: Math.ceil(arr.length / n2) }, (_, i) => arr.slice(i * n2, i * n2 + n2)) : [[]];
+      (s.text.trim() || others.length || (!charts.length && !tables.length) ? chunk(others, 7) : []).forEach((part, pi) => {
+        const sl = P.addSlide();
+        head(sl, title + (pi ? " (계속)" : ""));
+        const hasText = pi === 0 && s.text.trim();
+        if (hasText) sl.addText(s.text.trim(), { x: 0.5, y: 1.2, w: part.length ? 6.3 : 12.3, h: 5.5, fontSize: 15, color: INK, fontFace: FONT, valign: "top", paraSpaceAfter: 6 });
+        if (part.length) sl.addText(part.map((it) => ({ text: (it.ref ? "[참고] " : "") + itemText(it).slice(0, 180), options: { bullet: true, breakLine: true } })),
+          { x: hasText ? 7.0 : 0.5, y: 1.2, w: hasText ? 5.8 : 12.3, h: 5.5, fontSize: 13, color: INK, fontFace: FONT, valign: "top", paraSpaceAfter: 6 });
+        foot(sl, srcs);
+      });
+      charts.forEach((it) => {
+        const sl = P.addSlide(); head(sl, `${title} — ${it.title.replace(/^\S+ — /, "")}`);
+        const data = [{ name: it.chart.name || it.title, labels: it.chart.labels, values: it.chart.values }];
+        sl.addChart(P.ChartType.bar, data, { x: 0.5, y: 1.2, w: 12.3, h: 4.6, barDir: "col", chartColors: [GOLD], showValue: true, dataLabelFontSize: 10, catAxisLabelFontSize: 11, valAxisLabelFontSize: 10, showLegend: false, valAxisMinVal: it.chart.min || undefined });
+        sl.addText((it.text || "") + (it.chart.ref ? ` · 적정 수요 ${it.chart.ref.toLocaleString()}` : ""), { x: 0.5, y: 5.9, w: 12.3, h: 0.7, fontSize: 14, color: INK, fontFace: FONT });
+        foot(sl, [it.src].filter(Boolean));
+      });
+      tables.forEach((it) => {
+        const sl = P.addSlide(); head(sl, `${title} — ${it.title.replace(/^\S+ — /, "")}`);
+        const hdr = it.headers.slice(0, 7).map((h) => ({ text: String(h), options: { bold: true, color: "FFFFFF", fill: { color: G } } }));
+        const rows = it.rows.slice(0, 12).map((row) => row.slice(0, 7).map((v) => String(v ?? "")));
+        sl.addTable([hdr, ...rows], { x: 0.5, y: 1.2, w: 12.3, fontSize: 11, fontFace: FONT, color: INK, border: { type: "solid", pt: 0.5, color: "C9D3CF" }, autoPage: false });
+        foot(sl, [it.src].filter(Boolean));
+      });
+    });
+    const name = `${region || r.title}_${(r.ym || "").replace("-", "")}`.replace(/[^\w가-힣 _.-]/g, "");
+    await P.writeFile({ fileName: `${name}.pptx` });
+    const concl = repSec(r, "conclusion").text;
+    if (concl.trim()) await conclusionToThought(r, concl, false);
+    toast(`⬇ ${name}.pptx 만들었어요${concl.trim() ? " (결론은 생각정리에도 저장)" : ""}`);
+  } catch (e) { toast("PPT 만들기 실패: " + e.message, true); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = "⬇ PPT로 내보내기"; } }
+}
+
+// 자동 자료 → 🧺 담기용 묶음
+function snapFor(kind) {
+  if (kind === "pop" && S.popSnap) return { kind: "snap", ...S.popSnap };
+  if (kind === "supply" && S.supSnap) return { kind: "snap", ...S.supSnap };
+  if (kind === "env" && S.envSummary) return { kind: "snap", title: `환경 — ${S.envSummary.apt}`, text: S.envSummary.text, src: "카카오 장소 검색 · 건강보험심사평가원" };
+  if (kind === "traffic" && S.tr && S.tr.res) {
+    const a = S.tr.apt, km = haversine(a.lat, a.lng, GANGNAM.lat, GANGNAM.lng);
+    return { kind: "snap", title: `교통 — ${a.name}`, text: `${a.name} → 강남역 대중교통 ${S.tr.res.min}분 (환승 ${S.tr.res.tr ?? "?"}회, ${S.tr.res.parts.join("→")}) · 직선 ${kmTxt(km)}`, src: "카카오 대중교통 길찾기" };
+  }
+  if (kind === "school" && S.schoolSnap) return { kind: "table", ...S.schoolSnap };
+  return null;
 }
 
 // ───────── 검색 입력 ─────────

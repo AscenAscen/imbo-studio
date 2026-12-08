@@ -360,3 +360,27 @@ h3.nomb { margin: 0; }
 .epin span i { color: #F0C27A; font-style: normal; }
 .epin.open span { display: inline-block; }
 @media (max-width: 700px) { .hb { grid-template-columns: 70px 1fr 110px; } }
+
+/* ---------- 6단계: 임보 작성 ---------- */
+body.is-viewer [data-basket], body.is-viewer .bk { display: none !important; }
+.bk { background: none; border: 1px solid transparent; border-radius: 8px; font-size: 15px; padding: 2px 4px; line-height: 1; opacity: .7; }
+.bk:hover { border-color: var(--gold-dim); opacity: 1; }
+.sel, select.mini { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; font-size: 13px; max-width: 260px; }
+select.mini { padding: 4px 6px; font-size: 12px; }
+.prog { display: flex; align-items: center; gap: 10px; margin: -4px 0 14px; }
+.prog .bar { flex: 0 0 220px; height: 8px; background: var(--panel-2); border-radius: 6px; overflow: hidden; }
+.prog .bar i { display: block; height: 100%; background: var(--gold); }
+.rp { display: grid; grid-template-columns: 170px minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.rp-toc { display: flex; flex-direction: column; gap: 4px; position: sticky; top: 120px; }
+.toc { text-align: left; background: var(--panel); border: 1px solid var(--line); color: var(--text); border-radius: 10px; padding: 8px 10px; font-size: 14px; }
+.toc.on { border-color: var(--gold); background: #17332b; font-weight: 600; }
+.rp-items, .rp-write { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
+.rp-write textarea { width: 100%; resize: vertical; line-height: 1.7; }
+.h0 { font-size: 15px; font-weight: 600; margin: 0 0 10px; }
+.item.rpi { cursor: default; background: var(--panel-2); }
+.item.rpi .row { margin-top: 8px; }
+@media (max-width: 1000px) {
+  .rp { grid-template-columns: 1fr; }
+  .rp-toc { position: static; flex-direction: row; flex-wrap: wrap; }
+  .toc { padding: 6px 9px; font-size: 13px; }
+}
