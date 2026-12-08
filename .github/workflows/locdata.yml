@@ -1,0 +1,36 @@
+name: 입지 자료 자동 수집
+
+# 한 달에 한 번(매달 3일 새벽) 인구(10년치·동별)와 종합병원 위치를 받아 data 폴더에 저장해요.
+# 처음에는 받을 게 많아서 여러 번 나눠 받아요. 바로 해 보려면 Actions 에서 [Run workflow] 를 누르세요.
+on:
+  schedule:
+    - cron: "10 21 2 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: imbo-locdata
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    name: 인구·종합병원 받기
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 자료 받기
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+        run: python scripts/locdata.py
+      - name: 저장하기
+        run: |
+          git config user.name "imbo-bot"
+          git config user.email "imbo-bot@users.noreply.github.com"
+          git add data
+          git diff --cached --quiet || (git commit -m "입지 자료 자동 수집" && git push)
