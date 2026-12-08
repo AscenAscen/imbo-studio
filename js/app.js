@@ -1,5 +1,6 @@
 import { CONFIG_OK, OWNER, auth, db, A, F } from "./fb.js";
-import { REGIONS, SIDOS, regionLabel } from "./regions.js";
+import { REGIONS, SIDOS, regionLabel, regionFull } from "./regions.js";
+import { KAKAO_JS_KEY } from "./kakao-key.js";
 import { parseQuery, matchCard, snippet, highlight, esc } from "./search.js";
 import * as B from "./backup.js";
 import * as X from "./excel.js";
@@ -32,6 +33,8 @@ const S = {
   q: "", qType: "",
   qf: { type: "", status: "", loc: "", text: "", sort: "date", dir: -1 },
   xdata: new Map(), xAll: false, xLoading: new Set(),
+  news: new Map(), hstages: null, newsKw: [], newsStatus: null, nf: "new",
+  hv: { kind: "", view: "board", due: false, drawId: "" },
   xt: { id: "", sheet: 0, q: "", sort: -1, dir: 1, page: 0, regionOnly: true },
   maintained: false, warn: null, lastBackup: null,
   unsub: null
@@ -113,6 +116,15 @@ async function start() {
     if (isOwner() && !S.maintained && !snap.metadata.fromCache) { S.maintained = true; maintenance(); }
   }, (err) => toast("카드를 불러오지 못했어요: " + err.code, true));
 
+  if (isOwner()) {
+    S.unsubNews = F.onSnapshot(F.collection(db, "imbo_news"), (snap) => {
+      snap.docChanges().forEach((ch) => {
+        if (ch.type === "removed") S.news.delete(ch.doc.id);
+        else S.news.set(ch.doc.id, { id: ch.doc.id, ...ch.doc.data() });
+      });
+      render();
+    }, () => {});
+  }
   window.onhashchange = render;
   if (!location.hash) location.hash = "#/home";
   render();
@@ -120,12 +132,13 @@ async function start() {
 
 async function loadSettings() {
   try {
-    const [syn, cri] = await Promise.all([
-      F.getDoc(F.doc(db, "imbo_settings", "synonyms")),
-      F.getDoc(F.doc(db, "imbo_settings", "criteria"))
-    ]);
-    S.synonyms = syn.exists() ? JSON.parse(syn.data().json || "[]") : [];
-    S.criteria = cri.exists() ? cri.data() : {};
+    const [syn, cri, hs, nw, ns] = await Promise.all(["synonyms", "criteria", "hojae_stages", "news", "news_status"]
+      .map((d) => F.getDoc(F.doc(db, "imbo_settings", d)).catch(() => null)));
+    S.synonyms = syn && syn.exists() ? JSON.parse(syn.data().json || "[]") : [];
+    S.criteria = cri && cri.exists() ? cri.data() : {};
+    S.hstages = hs && hs.exists() ? JSON.parse(hs.data().json || "null") : null;
+    S.newsKw = nw && nw.exists() ? JSON.parse(nw.data().json || "[]") : [];
+    S.newsStatus = ns && ns.exists() ? ns.data() : null;
   } catch (e) { /* 처음엔 없을 수 있음 */ }
 }
 
@@ -183,6 +196,8 @@ function render() {
   if (!S.user) return;
   const { v, p } = route();
   const searching = S.q.trim().length > 0;
+  // 호재 지도에서 그리는 중이면 화면을 다시 그리지 않음 (그리던 선이 사라지지 않게)
+  if (!searching && v === "loc" && p === "hojae" && S.hv.view === "map" && HM && (HM.draft || HM.path.length) && $("hmap")) return;
   const key = searching ? "" : (p ? `${v}/${p}` : v);
   document.querySelectorAll("#tabs a").forEach((a) => a.classList.toggle("on", a.dataset.v === key));
   $("regionbar").classList.toggle("hidden", searching || v !== "loc");
@@ -190,7 +205,9 @@ function render() {
 
   let html;
   if (searching) html = viewSearch();
+  else if (v === "loc" && p === "hojae") html = viewHojae();
   else if (v === "loc" && LOC[p]) html = viewLoc(p);
+  else if (v === "news" && isOwner()) html = viewNews();
   else if (v === "type") html = viewType(p);
   else if (v === "untagged") html = viewUntagged();
   else if (v === "excel" && p) html = viewExcel(p);
@@ -242,7 +259,8 @@ function searchText(c) {
     (c.answers || []).map((a) => `${a.who || ""} ${a.source || ""} ${a.text || ""}`).join(" "),
     c.lecture || "", c.course || "", c.teacher || "", c.round ? `${c.round}강` : "",
     (c.history || []).map((h) => h.body).join(" "),
-    (c.locs || []).map((k) => LOC[k]?.n).join(" "), regionLabel(c.region)
+    (c.locs || []).map((k) => LOC[k]?.n).join(" "), regionLabel(c.region),
+    c.type === "hojae" ? [c.stage, c.apts, c.newsKw, c.planNow, HKINDS[c.kind]?.[1], (c.regions || []).map(regionLabel).join(" "), (c.sources || []).map((x) => x.title).join(" ")].join(" ") : ""
   ].join(" ");
 }
 function whoOf(c) {
@@ -286,6 +304,7 @@ function baseInfo(c) {
   return months > 12 ? `<span class="chip stale">🕰 기준 ${label} (1년 넘음)</span>` : `<span class="chip">기준 ${label}</span>`;
 }
 function chips(c) {
+  if (c.type === "hojae") return hojaeChip(c);
   const out = [badges(c)];
   if (c.type === "excel") {
     out.push(`<span class="chip">📊 ${(c.rowCount || 0).toLocaleString()}줄</span>`, baseInfo(c));
@@ -338,6 +357,8 @@ function viewHome() {
       <a class="tile" href="#/type/question" data-qopen="1"><b>${cnt(isOpenQ)}</b><span>❓ 미해결 질문</span></a>
       <a class="tile" href="#/type/thought"><b>${cnt((c) => c.type === "thought")}</b><span>💭 생각</span></a>
       <a class="tile" href="#/untagged"><b>${cnt(isUntagged)}</b><span>🏷 꼬리표 없는 카드</span></a>
+      <a class="tile" href="#/loc/hojae" data-hdue="1"><b>${cnt(isDue)}</b><span>🔔 확인할 호재</span></a>
+      ${isOwner() ? `<a class="tile" href="#/news"><b>${newNewsAll()}</b><span>📰 새 기사</span></a>` : ""}
       ${isOwner() ? `<a class="tile" href="#/trash"><b>${trash}</b><span>🗑 휴지통</span></a>` : ""}
     </div>
     ${isOwner() ? `
@@ -523,6 +544,20 @@ function viewSettings() {
       <p class="muted">백업 파일(.json)은 PC나 구글 드라이브에 가끔 따로 보관해 두면 더 안전해요.</p>
     </div>
 
+    <div class="panel"><h3>📰 뉴스 자동 수집</h3>
+      <p>${S.newsStatus && S.newsStatus.lastRun ? `🟢 마지막 수집: <b>${new Date(S.newsStatus.lastRun).toLocaleString("ko-KR")}</b> · 새 기사 ${S.newsStatus.added}건${S.newsStatus.error ? ` <span class="bad">⚠ ${esc(S.newsStatus.error)}</span>` : ""}` : "🟡 아직 수집 기록이 없어요 (GitHub에 네이버 키를 넣고 Actions에서 실행)"}</p>
+      <p class="muted">호재 카드 이름(또는 카드의 뉴스 검색어)은 자동으로 찾아요. 그 밖에 찾고 싶은 말을 한 줄에 하나씩 적어 주세요.</p>
+      <textarea id="news-kw" rows="4" class="inp wide" placeholder="안양 재건축&#10;평촌 리모델링">${esc(S.newsKw.join("\n"))}</textarea>
+      <div class="row"><button class="btn" id="news-kw-save">저장</button><a class="btn" href="#/news">📰 기사 보기</a></div>
+    </div>
+
+    <div class="panel"><h3>🚀 호재 단계</h3>
+      <p class="muted">한 줄에 <b>단계 이름 = 칸</b> 으로 적어요. 칸은 ${LEVELS.join(" · ")} 중 하나예요. (전체 보기 보드에서 그 칸에 놓여요)</p>
+      <div class="grid3 eq">${[["traffic", "🚇 교통"], ["dev", "🏗 개발"], ["other", "🏢🌳🏫 일자리·환경·학군"]].map(([g, n]) => `<div><div class="lbl">${n}</div>
+        <textarea class="inp wide hst" data-g="${g}" rows="8">${esc(stagesOf(g === "other" ? "job" : g).map(([a, lv]) => `${a} = ${LEVELS[lv]}`).join("\n"))}</textarea></div>`).join("")}</div>
+      <div class="row"><button class="btn" id="hst-save">저장</button><button class="btn" id="hst-reset">처음 상태로</button></div>
+    </div>
+
     <div class="panel"><h3>📊 엑셀 자료 관리</h3>
       ${(() => { const xs = liveCards().filter((c) => c.type === "excel").sort(byRecent);
         return xs.length ? `<div class="list">${xs.map((c) => `<div class="item" data-id="${c.id}"><div class="ic">📊</div><div class="main"><div class="ttl">${esc(c.title)}${c.private ? " 🔒" : ""}</div>
@@ -548,6 +583,8 @@ function bindContent() {
     S.q = ""; S.qType = ""; $("q").value = ""; location.hash = "#/excel/" + el.dataset.xid;
   });
   bindExcel();
+  bindHojae();
+  bindNews();
   c.querySelectorAll("[data-new]").forEach((b) => b.onclick = () => openCard(null, { type: b.dataset.new, locs: b.dataset.loc ? [b.dataset.loc] : [], region: b.dataset.loc && S.region ? S.region : "" }));
   c.querySelectorAll("[data-qt]").forEach((b) => b.onclick = () => { S.qType = b.dataset.qt; render(); });
   c.querySelectorAll("[data-restore]").forEach((b) => b.onclick = () => updateCard(b.dataset.restore, { deleted: false, deletedAt: null }, "되살렸어요"));
@@ -558,6 +595,7 @@ function bindContent() {
     await F.deleteDoc(F.doc(db, "imbo_cards", b.dataset.purge)); toast("완전히 삭제했어요");
   });
   c.querySelectorAll("tr.qrow").forEach((el) => el.onclick = () => openCard(S.cards.get(el.dataset.id)));
+  c.querySelectorAll("[data-hdue]").forEach((a) => a.onclick = () => { S.hv.due = true; S.hv.view = "board"; });
   c.querySelectorAll("[data-qopen]").forEach((a) => a.onclick = () => { S.qf = { ...S.qf, type: "", status: "open", loc: "", text: "" }; });
   c.querySelectorAll("select[data-f]").forEach((s) => s.onchange = () => { S.qf[s.dataset.f] = s.value; render(); });
   c.querySelectorAll("th[data-sort]").forEach((th) => th.onclick = () => {
@@ -614,6 +652,7 @@ async function updateCard(id, patch, msg) {
 // 카드 열기 (주인 = 고치기 / 보기만 = 읽기)
 function openCard(card, preset = {}) {
   if (card && card.type === "excel") { location.hash = "#/excel/" + card.id; return; }
+  if ((card && card.type === "hojae") || (!card && preset.type === "hojae")) return openHojae(card);
   if (!card && !isOwner()) return;
   if (!isOwner()) return openRead(card);
   const c = card ? JSON.parse(JSON.stringify(card)) : {
@@ -886,6 +925,27 @@ async function bindSettings() {
     $("viewer-input").value = ""; toast(v + " 추가했어요"); renderViewers();
   };
 
+  $("news-kw-save").onclick = async () => {
+    const kws = $("news-kw").value.split(/[\n,]/).map((x) => x.trim()).filter(Boolean);
+    try { await F.setDoc(F.doc(db, "imbo_settings", "news"), { json: JSON.stringify(kws) }); S.newsKw = kws; toast(`추가 키워드 ${kws.length}개 저장했어요`); }
+    catch (e) { toast("저장 실패: " + e.code, true); }
+  };
+  const saveStages = async (obj) => {
+    try { await F.setDoc(F.doc(db, "imbo_settings", "hojae_stages"), { json: JSON.stringify(obj) }); S.hstages = obj; toast("호재 단계를 저장했어요"); render(); }
+    catch (e) { toast("저장 실패: " + e.code, true); }
+  };
+  $("hst-save").onclick = () => {
+    const obj = {};
+    for (const ta of document.querySelectorAll(".hst")) {
+      const rows = ta.value.split("\n").map((l) => l.split("=").map((x) => x.trim())).filter((r) => r[0]);
+      const bad = rows.find((r) => !LEVELS.includes(r[1]));
+      if (bad) return toast(`"${bad[0]}" 의 칸을 ${LEVELS.join("·")} 중에서 적어 주세요`, true);
+      if (!rows.length) return toast("단계가 비어 있어요", true);
+      obj[ta.dataset.g] = rows.map((r) => [r[0], LEVELS.indexOf(r[1])]);
+    }
+    saveStages(obj);
+  };
+  $("hst-reset").onclick = () => { if (confirm("호재 단계를 처음 상태로 되돌릴까요?")) saveStages(JSON.parse(JSON.stringify(DEFAULT_STAGES))); };
   $("syn-save").onclick = async () => {
     const groups = $("syn").value.split("\n").map((l) => l.split("=").map((x) => x.trim()).filter(Boolean)).filter((g) => g.length >= 2);
     try {
@@ -1293,6 +1353,552 @@ function openExcelMeta(c) {
       if (priv !== !!c.private) await X.setRowsPrivate(c.id, priv);
       if (await saveCard(c.id, data)) { closeModal(); toast("저장했어요"); }
     } catch (e) { toast("저장 실패: " + (e.code || e.message), true); $("xm-save").disabled = false; }
+  };
+}
+
+// ───────── 🚀 호재 ─────────
+const HKINDS = { traffic: ["🚇", "교통"], job: ["🏢", "일자리"], dev: ["🏗", "개발"], env: ["🌳", "환경"], school: ["🏫", "학군"] };
+const KIND_LOC = { traffic: "traffic", job: "job", env: "env", school: "school" };
+const LEVELS = ["구상", "계획", "확정", "인허가", "착공", "완료", "무산"];
+const LEVEL_COLOR = ["#8A949B", "#7FB3E0", "#3D8BD9", "#3FB37F", "#F0A04B", "#E5484D", "#5E5E5E"];
+const DEFAULT_STAGES = {
+  traffic: [["구상·공약", 0], ["계획 반영", 1], ["예타 통과", 2], ["기본·실시계획", 3], ["착공", 4], ["개통", 5], ["무산·보류", 6]],
+  dev: [["정비구역 지정", 1], ["조합설립", 2], ["사업시행인가", 3], ["관리처분", 3], ["착공", 4], ["준공", 5], ["무산·보류", 6]],
+  other: [["구상·발표", 0], ["계획 확정", 2], ["인허가", 3], ["착공", 4], ["완공", 5], ["무산·보류", 6]]
+};
+const stageGroup = (kind) => (kind === "traffic" ? "traffic" : kind === "dev" ? "dev" : "other");
+const stagesOf = (kind) => (S.hstages && S.hstages[stageGroup(kind)]) || DEFAULT_STAGES[stageGroup(kind)];
+function levelOf(c) {
+  const st = stagesOf(c.kind).find((s) => s[0] === c.stage);
+  return st ? st[1] : 0;
+}
+const hColor = (c) => LEVEL_COLOR[levelOf(c)];
+const todayISO = () => B.todayKST();
+const thisMonth = () => B.todayKST().slice(0, 7);
+const isDue = (c) => c.type === "hojae" && c.nextCheck && c.nextCheck <= thisMonth();
+function ynum(s) {
+  if (!s) return null;
+  const m = String(s).match(/^(\d{4})(?:-(\d{1,2}))?/);
+  if (!m) return null;
+  return +m[1] + (m[2] ? (+m[2] - 1) / 12 : 0.5);
+}
+function delayText(c) {
+  const a = ynum(c.planFirst), b = ynum(c.planNow);
+  if (a == null || b == null) return c.planNow ? `예정 ${esc(c.planNow)}` : "";
+  const d = Math.round((b - a) * 10) / 10;
+  const base = `처음 ${esc(c.planFirst)} → 지금 ${esc(c.planNow)}`;
+  return d > 0 ? `${base} <b class="late">(${d % 1 ? d : Math.round(d)}년 지연)</b>` : d < 0 ? `${base} (앞당겨짐)` : base;
+}
+const newsOf = (id) => [...S.news.values()].filter((n) => (n.cards || []).includes(id));
+const newNewsOf = (id) => newsOf(id).filter((n) => n.status === "new").length;
+const newNewsAll = () => [...S.news.values()].filter((n) => n.status === "new").length;
+function hojaeChip(c) {
+  const out = [`<span class="chip hstage" style="--hc:${hColor(c)}">${esc(c.stage || "단계 없음")}</span>`];
+  const regs = c.regions || [];
+  if (regs.length) out.push(`<span class="chip chip-r">📍 ${regs.slice(0, 3).map((r) => esc(regionLabel(r))).join(", ")}${regs.length > 3 ? ` 외 ${regs.length - 3}` : ""}</span>`);
+  if (c.planNow) out.push(`<span class="chip">예정 ${esc(c.planNow)}</span>`);
+  const n = isOwner() ? newNewsOf(c.id) : 0;
+  if (n) out.push(`<span class="chip newsc">📰 새 기사 ${n}</span>`);
+  if (isDue(c)) out.push(`<span class="chip warnc">🔔 확인할 때</span>`);
+  return out.join("");
+}
+function hojaeCards() {
+  const hv = S.hv;
+  return liveCards().filter((c) => c.type === "hojae")
+    .filter((c) => !hv.kind || c.kind === hv.kind)
+    .filter((c) => !S.region || (c.regions || []).includes(S.region))
+    .filter((c) => !hv.due || isDue(c));
+}
+
+function viewHojae() {
+  const hv = S.hv;
+  const all = liveCards().filter((c) => c.type === "hojae");
+  const cards = hojaeCards().sort(byRecent);
+  const due = all.filter(isDue).length;
+  const nn = isOwner() ? newNewsAll() : 0;
+  const cri = S.criteria.hojae || "";
+  let body;
+  if (!all.length) body = `<div class="empty">아직 호재 카드가 없어요.${isOwner() ? "<br>+ 호재 추가로 첫 호재를 등록해 보세요." : ""}</div>`;
+  else if (hv.view === "timeline") body = hojaeTimeline(cards);
+  else if (hv.view === "map") body = hojaeMapHTML(cards);
+  else body = hojaeBoard(cards);
+  return `
+    <div class="head"><h2>🚀 호재</h2><div class="btns">
+      ${isOwner() ? `<a class="btn btn-small" href="#/news">📰 새 기사 ${nn}</a><button class="btn btn-small" data-new="hojae">+ 호재 추가</button>` : ""}</div></div>
+    <div class="panel crit">
+      <div class="crit-h">📌 내 판단 기준 ${isOwner() ? `<button class="btn btn-small" id="crit-edit" data-k="hojae">✏ 수정</button>` : ""}</div>
+      <div class="crit-b">${cri ? esc(cri).replace(/\n/g, "<br>") : `<span class="muted">예: 착공 이상만 임보에 반영 / 가격 선반영 여부를 꼭 본다</span>`}</div>
+    </div>
+    <div class="filters">
+      <div class="pills nomb">${[["", "전체"], ...Object.entries(HKINDS).map(([k, v]) => [k, v[0] + " " + v[1]])].map(([k, n]) => `<button class="pill ${hv.kind === k ? "on" : ""}" data-hkind="${k}">${n}</button>`).join("")}</div>
+      <span class="spacer"></span>
+      <div class="pills nomb">${[["board", "▦ 단계 보드"], ["timeline", "▬ 타임라인"], ["map", "🗺 지도"]].map(([k, n]) => `<button class="pill ${hv.view === k ? "on" : ""}" data-hview="${k}">${n}</button>`).join("")}</div>
+    </div>
+    <div class="filters">
+      <label class="chk small"><input type="checkbox" id="h-due" ${hv.due ? "checked" : ""}> 🔔 확인할 호재만 (${due})</label>
+      <span class="muted">${cards.length} / ${all.length}개${S.region ? " · " + esc(regionLabel(S.region)) : ""}</span>
+    </div>
+    ${body}`;
+}
+
+function hojaeBoard(cards) {
+  const kind = S.hv.kind;
+  const cols = kind ? stagesOf(kind).map(([name, lv]) => ({ key: name, label: name, lv, items: cards.filter((c) => c.stage === name) }))
+    : LEVELS.map((name, lv) => ({ key: lv, label: name, lv, items: cards.filter((c) => levelOf(c) === lv) }));
+  const mini = (c) => `<div class="hcard" draggable="${isOwner()}" data-hid="${c.id}" style="--hc:${hColor(c)}">
+      <div class="hct">${c.star ? "⭐ " : ""}${HKINDS[c.kind] ? HKINDS[c.kind][0] : ""} ${esc(c.title)}${c.private ? " 🔒" : ""}</div>
+      <div class="hcm">${kind ? "" : `<span>${esc(c.stage || "")}</span>`}${(c.regions || []).slice(0, 2).map((r) => `<span>${esc(regionLabel(r))}</span>`).join("")}${c.planNow ? `<span>예정 ${esc(c.planNow)}</span>` : ""}</div>
+      <div class="hcb">${isOwner() && newNewsOf(c.id) ? `<span class="chip newsc">📰 ${newNewsOf(c.id)}</span>` : ""}${isDue(c) ? `<span class="chip warnc">🔔</span>` : ""}</div>
+    </div>`;
+  return `<div class="board">${cols.map((col) => `
+      <div class="bcol" data-drop="${esc(String(col.key))}" data-lv="${col.lv}">
+        <div class="bhead" style="--hc:${LEVEL_COLOR[col.lv]}">${esc(col.label)} <span class="muted">${col.items.length}</span></div>
+        ${col.items.map(mini).join("")}
+      </div>`).join("")}</div>
+    <p class="muted small">${isOwner() ? "PC에서는 카드를 끌어서 다른 칸에 놓으면 단계가 바뀌고 날짜가 기록돼요. 휴대폰에서는 카드를 열어 단계를 바꿔 주세요." : ""}</p>`;
+}
+
+function hojaeTimeline(cards) {
+  const rows = cards.filter((c) => c.planNow || c.planFirst || (c.stageLog || []).length);
+  if (!rows.length) return `<div class="empty">예정 시기(처음 예정·지금 예정)를 적은 호재가 없어요.<br>호재 카드를 열어 예정 시기를 적으면 타임라인에 나와요.</div>`;
+  const startOf = (c) => {
+    const ds = (c.stageLog || []).map((l) => ynum(l.date)).filter((x) => x != null);
+    return ds.length ? Math.min(...ds) : new Date(c.createdAt || Date.now()).getFullYear();
+  };
+  const nowY = new Date().getFullYear() + new Date().getMonth() / 12;
+  const ys = rows.flatMap((c) => [startOf(c), ynum(c.planFirst), ynum(c.planNow)]).filter((x) => x != null).concat([nowY]);
+  let y0 = Math.floor(Math.min(...ys)) - 1, y1 = Math.ceil(Math.max(...ys)) + 1;
+  if (y1 - y0 < 6) y1 = y0 + 6;
+  const pct = (y) => ((y - y0) / (y1 - y0)) * 100;
+  const years = Array.from({ length: y1 - y0 + 1 }, (_, i) => y0 + i);
+  const sorted = [...rows].sort((a, b) => (ynum(a.planNow) || 9999) - (ynum(b.planNow) || 9999));
+  return `<div class="tl">
+    <div class="tl-row tl-axis"><div class="tl-l"></div><div class="tl-t">${years.map((y) => `<span style="left:${pct(y)}%">${y}</span>`).join("")}<i class="tl-now" style="left:${pct(nowY)}%"></i></div></div>
+    ${sorted.map((c) => {
+      const s = startOf(c), f = ynum(c.planFirst), n = ynum(c.planNow);
+      const end1 = f ?? n ?? s + 0.5;
+      const bar1 = `<b class="tl-bar" style="left:${pct(s)}%;width:${Math.max(0.6, pct(end1) - pct(s))}%;--hc:${hColor(c)}"></b>`;
+      const bar2 = f != null && n != null && n > f ? `<b class="tl-bar late" style="left:${pct(f)}%;width:${pct(n) - pct(f)}%;--hc:${hColor(c)}"></b>` : "";
+      return `<div class="tl-row" data-hid="${c.id}">
+        <div class="tl-l"><span class="dot" style="background:${hColor(c)}"></span>${esc(c.title)}<div class="muted small">${esc(c.stage || "")}</div></div>
+        <div class="tl-t">${years.map((y) => `<i class="tl-grid" style="left:${pct(y)}%"></i>`).join("")}<i class="tl-now" style="left:${pct(nowY)}%"></i>${bar1}${bar2}
+          <span class="tl-txt">${delayText(c)}</span></div></div>`;
+    }).join("")}
+    <div class="tl-legend muted small"><b class="tl-bar sw"></b> 처음 예정까지 <b class="tl-bar late sw"></b> 늘어난 기간 <i class="tl-now sw"></i> 오늘</div>
+  </div>`;
+}
+
+// ── 지도 ──
+let kakaoReady = null;
+function loadKakao() {
+  if (window.kakao && window.kakao.maps && window.kakao.maps.LatLng) return Promise.resolve();
+  if (!kakaoReady) {
+    kakaoReady = new Promise((ok, bad) => {
+      const s = document.createElement("script");
+      s.src = `https://dapi.kakao.com/v2/maps/sdk.js?appkey=${encodeURIComponent(KAKAO_JS_KEY)}&libraries=services&autoload=false`;
+      s.onload = () => window.kakao.maps.load(ok);
+      s.onerror = () => { kakaoReady = null; bad(new Error("카카오 지도를 불러오지 못했어요")); };
+      document.head.appendChild(s);
+    });
+  }
+  return kakaoReady;
+}
+const geoOf = (c) => { try { return JSON.parse(c.geo || "{}"); } catch (e) { return {}; } };
+function hojaeMapHTML(cards) {
+  const drawable = liveCards().filter((c) => c.type === "hojae");
+  return `
+    ${isOwner() ? `<div class="filters maptools">
+      <select id="hm-card"><option value="">✏ 그릴 호재 고르기</option>${drawable.map((c) => `<option value="${c.id}" ${S.hv.drawId === c.id ? "selected" : ""}>${esc(c.title)}</option>`).join("")}</select>
+      <button class="btn btn-small" data-tool="line">✏ 선</button>
+      <button class="btn btn-small" data-tool="area">▨ 영역</button>
+      <button class="btn btn-small" data-tool="point">● 역</button>
+      <button class="btn btn-small" id="hm-done">✓ 그리기 끝</button>
+      <button class="btn btn-small" id="hm-undo">↩ 되돌리기</button>
+      <button class="btn btn-small danger" id="hm-clear">🗑 그림 지우기</button>
+      <button class="btn btn-small btn-gold-s" id="hm-save">💾 저장</button>
+      <span class="muted small" id="hm-msg"></span>
+    </div>` : ""}
+    <div id="hmap" class="hmap"><div class="muted" style="padding:20px">지도 불러오는 중…</div></div>
+    <div class="filters">
+      <input id="hm-apt" placeholder="🏢 단지 이름으로 가까운 예정 역 찾기 (예: 관악성원)">
+      <button class="btn btn-small" id="hm-find">찾기</button>
+    </div>
+    <div id="hm-near"></div>
+    <p class="muted small">노선은 선, 개발 구역은 영역, 역은 점으로 그려요. 색은 단계 색이에요 (점선 = 착공 전). 그림을 누르면 그 호재 카드가 열려요.</p>`;
+}
+
+let HM = null; // 지도 상태
+async function initHojaeMap(cards) {
+  const el = $("hmap");
+  if (!el) return;
+  try { await loadKakao(); } catch (e) { el.innerHTML = `<div class="bad" style="padding:20px">${esc(e.message)}</div>`; return; }
+  if (!$("hmap")) return;
+  const K = window.kakao.maps;
+  el.innerHTML = "";
+  const map = new K.Map(el, { center: new K.LatLng(37.5665, 126.978), level: 8 });
+  HM = { map, K, shapes: [], temp: [], tool: "", path: [], draft: null, cards };
+  const bounds = new K.LatLngBounds();
+  let any = false;
+  const add = (o) => { HM.shapes.push(o); return o; };
+  const drawCard = (c, editable) => {
+    const g = editable && HM.draft ? HM.draft : geoOf(c);
+    const color = hColor(c), dashed = levelOf(c) < 4 ? "shortdash" : "solid";
+    (g.lines || []).forEach((line) => {
+      const path = line.map(([a, b]) => new K.LatLng(a, b)); path.forEach((p) => bounds.extend(p)); any = any || path.length > 0;
+      const pl = add(new K.Polyline({ map, path, strokeWeight: editable ? 7 : 5, strokeColor: color, strokeOpacity: 0.95, strokeStyle: dashed }));
+      K.event.addListener(pl, "click", () => !HM.tool && openHojae(c));
+    });
+    (g.areas || []).forEach((area) => {
+      const path = area.map(([a, b]) => new K.LatLng(a, b)); path.forEach((p) => bounds.extend(p)); any = any || path.length > 0;
+      const pg = add(new K.Polygon({ map, path, strokeWeight: 2, strokeColor: color, strokeOpacity: 0.9, strokeStyle: dashed, fillColor: color, fillOpacity: 0.22 }));
+      K.event.addListener(pg, "click", () => !HM.tool && openHojae(c));
+    });
+    (g.points || []).forEach((p) => {
+      const pos = new K.LatLng(p.lat, p.lng); bounds.extend(pos); any = true;
+      const div = document.createElement("div");
+      div.className = "hpt"; div.style.setProperty("--hc", color);
+      div.innerHTML = `<i></i><span>${esc(p.name || "")}</span>`;
+      div.onclick = () => !HM.tool && openHojae(c);
+      add(new K.CustomOverlay({ map, position: pos, content: div, yAnchor: 0.5, xAnchor: 0.1 }));
+    });
+  };
+  const redraw = () => {
+    HM.shapes.forEach((s) => s.setMap(null)); HM.shapes = [];
+    cards.forEach((c) => drawCard(c, c.id === S.hv.drawId));
+    if (S.hv.drawId && !cards.find((c) => c.id === S.hv.drawId)) {
+      const dc = S.cards.get(S.hv.drawId); if (dc) drawCard(dc, true);
+    }
+  };
+  HM.redraw = redraw;
+  redraw();
+  if (any) map.setBounds(bounds);
+  else if (S.region) {
+    new K.services.Geocoder().addressSearch(regionFull(S.region).replace(/^\S+ /, ""), (r, st) => {
+      if (st === K.services.Status.OK && r[0]) map.setCenter(new K.LatLng(r[0].y, r[0].x));
+    });
+  }
+  if (isOwner()) bindMapTools();
+  K.event.addListener(map, "click", (e) => {
+    if (!HM.tool || !HM.draft) return;
+    const ll = e.latLng;
+    if (HM.tool === "point") {
+      const name = prompt("역(지점) 이름을 적어 주세요", "");
+      if (name === null) return;
+      HM.draft.points.push({ lat: ll.getLat(), lng: ll.getLng(), name: name.trim() });
+      redraw(); return;
+    }
+    HM.path.push([ll.getLat(), ll.getLng()]);
+    drawTemp();
+  });
+}
+function drawTemp() {
+  const { K, map } = HM;
+  HM.temp.forEach((s) => s.setMap(null)); HM.temp = [];
+  if (!HM.path.length) return;
+  const path = HM.path.map(([a, b]) => new K.LatLng(a, b));
+  HM.temp.push(new K.Polyline({ map, path, strokeWeight: 4, strokeColor: "#D9B56C", strokeOpacity: 1, strokeStyle: "solid" }));
+  path.forEach((p) => HM.temp.push(new K.Circle({ map, center: p, radius: 25, strokeWeight: 1, strokeColor: "#D9B56C", fillColor: "#D9B56C", fillOpacity: 1 })));
+}
+function bindMapTools() {
+  const msg = (t) => { const m = $("hm-msg"); if (m) m.textContent = t; };
+  const startDraft = () => {
+    const c = S.cards.get(S.hv.drawId);
+    if (!c) { toast("먼저 그릴 호재를 골라 주세요", true); return false; }
+    if (!HM.draft) { const g = geoOf(c); HM.draft = { lines: g.lines || [], areas: g.areas || [], points: g.points || [] }; }
+    return true;
+  };
+  $("hm-card").onchange = (e) => { S.hv.drawId = e.target.value; HM.draft = null; HM.tool = ""; HM.path = []; drawTemp(); HM.redraw(); msg(""); };
+  document.querySelectorAll("[data-tool]").forEach((b) => b.onclick = () => {
+    if (!startDraft()) return;
+    finishPath();
+    HM.tool = b.dataset.tool;
+    document.querySelectorAll("[data-tool]").forEach((x) => x.classList.toggle("on", x === b));
+    msg(HM.tool === "point" ? "지도에서 역 자리를 누르세요" : "지도를 눌러 점을 찍고, 끝나면 ✓ 그리기 끝");
+  });
+  const finishPath = () => {
+    if (!HM.draft || HM.path.length < 2) { HM.path = []; drawTemp(); return; }
+    if (HM.tool === "line") HM.draft.lines.push(HM.path);
+    if (HM.tool === "area" && HM.path.length >= 3) HM.draft.areas.push(HM.path);
+    HM.path = []; drawTemp(); HM.redraw();
+  };
+  $("hm-done").onclick = () => { finishPath(); HM.tool = ""; document.querySelectorAll("[data-tool]").forEach((x) => x.classList.remove("on")); msg("💾 저장을 눌러야 저장돼요"); };
+  $("hm-undo").onclick = () => {
+    if (HM.path.length) { HM.path.pop(); drawTemp(); return; }
+    if (!HM.draft) return;
+    if (HM.tool === "point" && HM.draft.points.length) HM.draft.points.pop();
+    else if (HM.tool === "area" && HM.draft.areas.length) HM.draft.areas.pop();
+    else if (HM.draft.lines.length) HM.draft.lines.pop();
+    else if (HM.draft.areas.length) HM.draft.areas.pop();
+    else HM.draft.points.pop();
+    HM.redraw();
+  };
+  $("hm-clear").onclick = () => {
+    if (!startDraft() || !confirm("이 호재의 그림을 모두 지울까요? (💾 저장해야 반영돼요)")) return;
+    HM.draft = { lines: [], areas: [], points: [] }; HM.path = []; drawTemp(); HM.redraw();
+  };
+  $("hm-save").onclick = async () => {
+    if (!HM.draft) return toast("바뀐 그림이 없어요", true);
+    finishPath();
+    await updateCard(S.hv.drawId, { geo: JSON.stringify(HM.draft), updatedAt: Date.now() }, "지도 그림을 저장했어요");
+    HM.draft = null; HM.tool = ""; msg("");
+  };
+}
+function haversine(a, b, c, d) {
+  const R = 6371, r = Math.PI / 180;
+  const x = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+function findNearStation() {
+  const q = $("hm-apt").value.trim();
+  if (!q || !HM) return;
+  const { K, map } = HM;
+  new K.services.Places().keywordSearch(q, (res, st) => {
+    if (st !== K.services.Status.OK || !res.length) { $("hm-near").innerHTML = `<div class="muted">"${esc(q)}"을(를) 찾지 못했어요.</div>`; return; }
+    const p = res.find((x) => /아파트/.test(x.category_name)) || res[0];
+    const lat = +p.y, lng = +p.x, pos = new K.LatLng(lat, lng);
+    if (HM.aptMarker) HM.aptMarker.setMap(null);
+    HM.aptMarker = new K.CustomOverlay({ map, position: pos, content: `<div class="aptpin">🏢 ${esc(p.place_name)}</div>`, yAnchor: 1.2 });
+    map.setCenter(pos);
+    const list = [];
+    liveCards().filter((c) => c.type === "hojae").forEach((c) => (geoOf(c).points || []).forEach((pt) => list.push({ c, pt, km: haversine(lat, lng, pt.lat, pt.lng) })));
+    list.sort((a, b) => a.km - b.km);
+    $("hm-near").innerHTML = list.length ? `<div class="panel"><b>🏢 ${esc(p.place_name)}</b> <span class="muted">${esc(p.road_address_name || p.address_name)}</span>
+      <div class="list mt">${list.slice(0, 3).map(({ c, pt, km }) => `<div class="item" data-hid="${c.id}"><div class="ic"><span class="dot" style="background:${hColor(c)}"></span></div>
+        <div class="main"><div class="ttl">${esc(pt.name || "(이름 없음)")} <span class="muted">· ${esc(c.title)} · ${esc(c.stage || "")}</span></div></div>
+        <div class="side"><b>${km < 1 ? Math.round(km * 1000) + "m" : km.toFixed(1) + "km"}</b></div></div>`).join("")}</div>
+      <p class="muted small">직선거리예요. 🗺 지도에 역(● 점)을 찍어 둔 호재만 계산돼요.</p></div>`
+      : `<div class="muted">아직 지도에 역(● 점)을 찍은 호재가 없어요.</div>`;
+    $("hm-near").querySelectorAll("[data-hid]").forEach((el) => el.onclick = () => openHojae(S.cards.get(el.dataset.hid)));
+  });
+}
+
+function bindHojae() {
+  const c = $("content");
+  c.querySelectorAll("[data-hkind]").forEach((b) => b.onclick = () => { S.hv.kind = b.dataset.hkind; render(); });
+  c.querySelectorAll("[data-hview]").forEach((b) => b.onclick = () => { S.hv.view = b.dataset.hview; render(); });
+  const due = $("h-due"); if (due) due.onchange = () => { S.hv.due = due.checked; render(); };
+  c.querySelectorAll(".hcard[data-hid], .tl-row[data-hid]").forEach((el) => el.onclick = () => openHojae(S.cards.get(el.dataset.hid)));
+  if (isOwner()) {
+    c.querySelectorAll(".hcard").forEach((el) => el.ondragstart = (e) => { e.dataTransfer.setData("text/plain", el.dataset.hid); el.classList.add("drag"); });
+    c.querySelectorAll(".bcol").forEach((col) => {
+      col.ondragover = (e) => { e.preventDefault(); col.classList.add("over"); };
+      col.ondragleave = () => col.classList.remove("over");
+      col.ondrop = async (e) => {
+        e.preventDefault(); col.classList.remove("over");
+        const card = S.cards.get(e.dataTransfer.getData("text/plain"));
+        if (!card) return;
+        let stage = col.dataset.drop;
+        if (!S.hv.kind) {
+          const st = stagesOf(card.kind).find((s) => s[1] === +col.dataset.lv);
+          if (!st) return toast(`${HKINDS[card.kind]?.[1] || ""} 호재에는 "${LEVELS[+col.dataset.lv]}" 단계가 없어요`, true);
+          stage = st[0];
+        }
+        if (stage === card.stage) return;
+        await updateCard(card.id, { stage, stageLog: [...(card.stageLog || []), { stage, date: todayISO() }], updatedAt: Date.now() }, `"${card.title}" → ${stage}`);
+      };
+    });
+  }
+  if ($("hmap")) {
+    initHojaeMap(hojaeCards());
+    const f = $("hm-find"); if (f) f.onclick = findNearStation;
+    const a = $("hm-apt"); if (a) a.onkeydown = (e) => { if (e.key === "Enter") findNearStation(); };
+  }
+}
+
+// ── 호재 카드 열기 ──
+function openHojae(card, preset = {}) {
+  if (!card && !isOwner()) return;
+  const c = card ? JSON.parse(JSON.stringify(card)) : {
+    type: "hojae", title: "", kind: "traffic", regions: S.region ? [S.region] : [], stage: "", stageLog: [],
+    planFirst: "", planNow: "", sources: [], impact: "중", priced: "none", nextCheck: "", apts: "", newsKw: "",
+    body: "", star: false, private: false, free: [], ...preset
+  };
+  c.regions = c.regions || []; c.sources = c.sources || []; c.stageLog = c.stageLog || [];
+  if (!c.stage) c.stage = stagesOf(c.kind)[0][0];
+  const ro = !isOwner();
+  const news = card && isOwner() ? newsOf(card.id).filter((n) => n.status !== "hidden").sort((a, b) => b.pub - a.pub) : [];
+  const dis = ro ? "disabled" : "";
+  openModal(`
+    <div class="sheet-h">🚀 ${card ? (ro ? "호재" : "호재 고치기") : "새 호재"}<button class="x" data-close>✕</button></div>
+    <div class="lbl">호재 이름</div><input id="h-title" class="inp" placeholder="예: 신안산선" value="${esc(c.title)}" ${dis}>
+    <div class="lbl">종류</div>
+    <div class="types" id="h-kinds">${Object.entries(HKINDS).map(([k, v]) => `<label class="pill ${c.kind === k ? "on" : ""}"><input type="radio" name="hkind" value="${k}" ${c.kind === k ? "checked" : ""} hidden ${dis}>${v[0]} ${v[1]}</label>`).join("")}</div>
+    <div class="lbl">영향 지역</div>
+    <div class="linkchips" id="h-regs"></div>
+    ${ro ? "" : `<div class="row0"><select id="h-reg" class="inp"></select><button class="btn btn-small" id="h-reg-add">+ 추가</button></div>`}
+    <div class="grid2">
+      <div><div class="lbl">현재 단계</div><select id="h-stage" class="inp" ${dis}></select></div>
+      <div><div class="lbl">이 단계가 된 날</div><input id="h-sdate" class="inp" type="date" value="${todayISO()}" ${dis}></div>
+    </div>
+    <div class="lbl">단계 기록</div><div id="h-log" class="hlog"></div>
+    <div class="grid3">
+      <div><div class="lbl">처음 예정 완료</div><input id="h-pf" class="inp" placeholder="예: 2024 또는 2024-06" value="${esc(c.planFirst)}" ${dis}></div>
+      <div><div class="lbl">지금 예정 완료</div><input id="h-pn" class="inp" placeholder="예: 2027" value="${esc(c.planNow)}" ${dis}></div>
+      <div><div class="lbl">다음 확인일</div><input id="h-next" class="inp" type="month" value="${esc(c.nextCheck)}" ${dis}></div>
+    </div>
+    <div class="grid2">
+      <div><div class="lbl">영향도</div><div class="types" id="h-imp">${["상", "중", "하"].map((v) => `<label class="pill ${c.impact === v ? "on" : ""}"><input type="radio" name="himp" value="${v}" ${c.impact === v ? "checked" : ""} hidden ${dis}>${v}</label>`).join("")}</div></div>
+      <div><div class="lbl">가격 선반영</div><div class="types" id="h-pri">${[["none", "○ 아직"], ["part", "◐ 일부"], ["full", "● 많이"]].map(([k, v]) => `<label class="pill ${c.priced === k ? "on" : ""}"><input type="radio" name="hpri" value="${k}" ${c.priced === k ? "checked" : ""} hidden ${dis}>${v}</label>`).join("")}</div></div>
+    </div>
+    <div class="lbl">출처</div><div id="h-srcs"></div>
+    ${ro ? "" : `<button class="btn btn-small" id="h-src-add">+ 출처 추가</button>`}
+    <div class="grid2 mt">
+      <div><div class="lbl">영향 단지 <span class="muted">(쉼표로 구분)</span></div><input id="h-apts" class="inp" placeholder="예: 평촌더샵센트럴시티, 관악성원" value="${esc(c.apts)}" ${dis}></div>
+      <div><div class="lbl">📰 뉴스 검색어 <span class="muted">(비우면 호재 이름)</span></div><input id="h-kw" class="inp" placeholder="예: 신안산선 개통, 신안산선 공사" value="${esc(c.newsKw)}" ${dis}></div>
+    </div>
+    ${(card ? c.apts : "") ? `<div class="linkchips">${c.apts.split(",").map((a) => a.trim()).filter(Boolean).map((a) => `<a class="chip" target="_blank" rel="noopener" href="https://fin.land.naver.com/search?q=${encodeURIComponent(a)}">🏢 ${esc(a)} ↗</a>`).join("")}</div>` : ""}
+    <div class="lbl">메모</div><textarea id="h-body" class="inp" rows="3" ${dis}>${esc(c.body)}</textarea>
+    ${news.length ? `<div class="lbl">📰 관련 기사 <span class="muted">${news.length}건</span></div><div class="list newslist">${news.map(newsItemHTML).join("")}</div>` : ""}
+    ${ro ? "" : `<div class="row2"><label class="chk"><input type="checkbox" id="h-star" ${c.star ? "checked" : ""}> ⭐ 중요</label>
+      <label class="chk"><input type="checkbox" id="h-private" ${c.private ? "checked" : ""}> 🔒 나만 보기</label></div>`}
+    <div class="sheet-f">
+      ${card && !ro ? `<button class="btn danger" id="h-del">🗑</button><button class="btn" id="h-map">🗺 지도에 그리기</button>` : ""}
+      <span class="spacer"></span>
+      <button class="btn" data-close>${ro ? "닫기" : "취소"}</button>
+      ${ro ? "" : `<button class="btn btn-gold-s" id="h-save">저장</button>`}
+    </div>`);
+  const sheet = $("sheet");
+  const kindNow = () => (sheet.querySelector("#h-kinds input:checked") || {}).value || c.kind;
+  const fillStages = () => {
+    const sel = $("h-stage"), st = stagesOf(kindNow());
+    const cur = st.some((s) => s[0] === c.stage) ? c.stage : st[0][0];
+    sel.innerHTML = st.map(([n, lv]) => `<option ${n === cur ? "selected" : ""}>${esc(n)}</option>`).join("");
+  };
+  fillStages();
+  const pillGroup = (id) => sheet.querySelectorAll(`#${id} input`).forEach((inp) => inp.onchange = () => {
+    sheet.querySelectorAll(`#${id} .pill`).forEach((p) => p.classList.toggle("on", p.querySelector("input").checked));
+    if (id === "h-kinds") fillStages();
+  });
+  ["h-kinds", "h-imp", "h-pri"].forEach(pillGroup);
+  const regs = c.regions;
+  const drawRegs = () => {
+    $("h-regs").innerHTML = regs.map((r, i) => `<span class="chip chip-r">📍 ${esc(regionLabel(r))}${ro ? "" : ` <button class="x tiny" data-rr="${i}">✕</button>`}</span>`).join("") || `<span class="muted small">지역을 추가해 주세요.</span>`;
+    $("h-regs").querySelectorAll("[data-rr]").forEach((b) => b.onclick = () => { regs.splice(+b.dataset.rr, 1); drawRegs(); });
+  };
+  drawRegs();
+  if (!ro) {
+    buildRegionSelect($("h-reg"), "", true);
+    $("h-reg").options[0].textContent = "지역 고르기";
+    $("h-reg-add").onclick = () => { const v = $("h-reg").value; if (v && !regs.includes(v)) { regs.push(v); drawRegs(); } };
+  }
+  const log = c.stageLog;
+  const drawLog = () => {
+    $("h-log").innerHTML = log.length ? log.map((l, i) => `<div class="hl"><span class="muted">${esc(l.date || "")}</span> <b>${esc(l.stage)}</b>${ro ? "" : ` <button class="x tiny" data-dl="${i}">✕</button>`}</div>`).join(`<span class="arrow">→</span>`)
+      : `<span class="muted small">저장하면 지금 단계가 첫 기록으로 남아요.</span>`;
+    $("h-log").querySelectorAll("[data-dl]").forEach((b) => b.onclick = () => { log.splice(+b.dataset.dl, 1); drawLog(); });
+  };
+  drawLog();
+  const srcs = c.sources;
+  const syncSrc = () => sheet.querySelectorAll(".srow").forEach((el, i) => { srcs[i] = { title: el.querySelector(".s-t").value.trim(), url: el.querySelector(".s-u").value.trim() }; });
+  const drawSrc = () => {
+    $("h-srcs").innerHTML = ro
+      ? (srcs.map((s) => `<div><a class="lnk" target="_blank" rel="noopener" href="${esc(s.url)}">🔗 ${esc(s.title || s.url)}</a></div>`).join("") || `<span class="muted small">없음</span>`)
+      : srcs.map((s, i) => `<div class="srow"><input class="inp s-t" placeholder="제목 (예: 국토부 보도자료 2019.09)" value="${esc(s.title)}"><input class="inp s-u" placeholder="https://..." value="${esc(s.url)}">
+          ${s.url ? `<a class="btn btn-small" target="_blank" rel="noopener" href="${esc(s.url)}">↗</a>` : ""}<button class="x" data-ds="${i}">✕</button></div>`).join("");
+    $("h-srcs").querySelectorAll("[data-ds]").forEach((b) => b.onclick = () => { syncSrc(); srcs.splice(+b.dataset.ds, 1); drawSrc(); });
+  };
+  drawSrc();
+  if (!ro) $("h-src-add").onclick = () => { syncSrc(); srcs.push({ title: "", url: "" }); drawSrc(); };
+  bindNewsButtons(sheet, () => { closeModal(); openHojae(S.cards.get(card.id)); });
+  if (ro) return;
+
+  $("h-save").onclick = async () => {
+    syncSrc();
+    const title = $("h-title").value.trim();
+    if (!title) { toast("호재 이름을 적어 주세요", true); return; }
+    const kind = kindNow(), stage = $("h-stage").value;
+    const stageLog = [...log];
+    if (!card || stage !== card.stage || !stageLog.length) stageLog.push({ stage, date: $("h-sdate").value || todayISO() });
+    const data = {
+      type: "hojae", title, kind, stage, stageLog,
+      regions: [...regs], region: regs[0] || "",
+      locs: ["hojae", KIND_LOC[kind]].filter(Boolean),
+      planFirst: $("h-pf").value.trim(), planNow: $("h-pn").value.trim(), nextCheck: $("h-next").value,
+      impact: sheet.querySelector("#h-imp input:checked")?.value || "중",
+      priced: sheet.querySelector("#h-pri input:checked")?.value || "none",
+      sources: srcs.filter((s) => s.title || s.url),
+      apts: $("h-apts").value.trim(), newsKw: $("h-kw").value.trim(), body: $("h-body").value.trim(),
+      star: $("h-star").checked, private: $("h-private").checked, free: c.free || []
+    };
+    if (await saveCard(card && card.id, data)) { closeModal(); toast("저장했어요"); }
+  };
+  const del = $("h-del");
+  if (del) del.onclick = async () => { await updateCard(card.id, { deleted: true, deletedAt: Date.now() }, "휴지통으로 옮겼어요 (30일 보관)"); closeModal(); };
+  const mp = $("h-map");
+  if (mp) mp.onclick = () => { closeModal(); S.hv.view = "map"; S.hv.drawId = card.id; S.hv.kind = ""; if (location.hash !== "#/loc/hojae") location.hash = "#/loc/hojae"; else render(); };
+  setTimeout(() => (card ? null : $("h-title").focus()), 50);
+}
+
+// ── 📰 뉴스 ──
+function newsItemHTML(n) {
+  const cards = (n.cards || []).map((id) => S.cards.get(id)).filter(Boolean);
+  return `<div class="item news ${n.status}" data-nid="${n.id}">
+    <div class="ic">${n.status === "new" ? "🆕" : n.status === "used" ? "🔗" : "📰"}</div>
+    <div class="main">
+      <a class="ttl lnk" target="_blank" rel="noopener" href="${esc(n.link)}" data-read="${n.id}">${esc(n.title)} ↗</a>
+      <div class="meta muted small">${esc(n.source || "")} · ${new Date(n.pub).toLocaleDateString("ko-KR")} · 검색어 "${esc(n.kw || "")}"
+        ${cards.map((c) => `<span class="chip">🚀 ${esc(c.title)}</span>`).join("")}</div>
+    </div>
+    <div class="side col">
+      ${n.status === "used" ? `<span class="ok small">출처로 씀</span>` : `<button class="btn btn-small" data-use="${n.id}">출처로 추가</button>`}
+      ${n.status !== "used" ? `<button class="btn btn-small" data-hide="${n.id}">관련 없음</button>` : ""}
+    </div></div>`;
+}
+function bindNewsButtons(root, after) {
+  root.querySelectorAll("[data-read]").forEach((a) => a.addEventListener("click", () => {
+    const n = S.news.get(a.dataset.read);
+    if (n && n.status === "new") F.updateDoc(F.doc(db, "imbo_news", n.id), { status: "read" });
+  }));
+  root.querySelectorAll("[data-hide]").forEach((b) => b.onclick = async (e) => {
+    e.stopPropagation();
+    await F.updateDoc(F.doc(db, "imbo_news", b.dataset.hide), { status: "hidden" });
+    toast("숨겼어요"); after && after();
+  });
+  root.querySelectorAll("[data-use]").forEach((b) => b.onclick = async (e) => {
+    e.stopPropagation();
+    const n = S.news.get(b.dataset.use);
+    let targets = (n.cards || []).map((id) => S.cards.get(id)).filter(Boolean);
+    if (!targets.length) {
+      const hs = liveCards().filter((c) => c.type === "hojae");
+      if (!hs.length) return toast("먼저 호재 카드를 만들어 주세요", true);
+      const pick = prompt("어느 호재의 출처로 넣을까요? 번호를 적어 주세요.\n" + hs.map((c, i) => `${i + 1}. ${c.title}`).join("\n"), "1");
+      const t = hs[(+pick || 0) - 1];
+      if (!t) return;
+      targets = [t];
+    }
+    const label = `${n.source || ""} ${new Date(n.pub).toLocaleDateString("ko-KR")} — ${n.title}`.trim();
+    for (const t of targets) {
+      const srcs = [...(t.sources || [])];
+      if (!srcs.some((s) => s.url === n.link)) srcs.push({ title: label, url: n.link });
+      await F.updateDoc(F.doc(db, "imbo_cards", t.id), { sources: srcs, updatedAt: Date.now() });
+    }
+    await F.updateDoc(F.doc(db, "imbo_news", n.id), { status: "used" });
+    toast(`출처로 추가했어요 (${targets.map((t) => t.title).join(", ")})`); after && after();
+  });
+}
+function viewNews() {
+  const f = S.nf || "new";
+  const all = [...S.news.values()].sort((a, b) => b.pub - a.pub);
+  const list = all.filter((n) => f === "all" ? n.status !== "hidden" : f === "used" ? n.status === "used" : n.status === "new");
+  const st = S.newsStatus;
+  return `<div class="head"><h2>📰 호재 뉴스</h2><a class="btn btn-small" href="#/loc/hojae">← 호재</a></div>
+    <div class="note">${st && st.lastRun ? `마지막 자동 수집: ${new Date(st.lastRun).toLocaleString("ko-KR")} · 검색어 ${st.kwCount}개 · 새 기사 ${st.added}건${st.error ? ` · ⚠ ${esc(st.error)}` : ""}` : "아직 자동 수집 기록이 없어요. 설정 안내대로 네이버 키를 넣고 Actions에서 한 번 실행해 보세요."}
+      <br>매일 새벽 5시 30분에 호재 이름(또는 뉴스 검색어)과 설정의 추가 키워드로 찾아요. 제목·링크·날짜·언론사만 저장해요.</div>
+    <div class="pills">${[["new", `🆕 새 기사 ${all.filter((n) => n.status === "new").length}`], ["all", "전체"], ["used", "🔗 출처로 쓴 기사"]].map(([k, n]) => `<button class="pill ${f === k ? "on" : ""}" data-nf="${k}">${n}</button>`).join("")}
+      ${f === "new" && list.length ? `<button class="btn btn-small" id="news-allread">모두 읽음</button>` : ""}</div>
+    ${list.length ? `<div class="list newslist">${list.map(newsItemHTML).join("")}</div>` : `<div class="empty">기사가 없어요.</div>`}`;
+}
+function bindNews() {
+  const c = $("content");
+  c.querySelectorAll("[data-nf]").forEach((b) => b.onclick = () => { S.nf = b.dataset.nf; render(); });
+  if (c.querySelector(".newslist")) bindNewsButtons(c);
+  const ar = $("news-allread");
+  if (ar) ar.onclick = async () => {
+    const ids = [...S.news.values()].filter((n) => n.status === "new").map((n) => n.id);
+    for (let i = 0; i < ids.length; i += 400) {
+      const b = F.writeBatch(db); ids.slice(i, i + 400).forEach((id) => b.update(F.doc(db, "imbo_news", id), { status: "read" })); await b.commit();
+    }
+    toast("모두 읽음으로 바꿨어요");
   };
 }
 
