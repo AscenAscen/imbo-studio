@@ -17,6 +17,8 @@ const TYPES = {
 };
 const EDITABLE_TYPES = ["memo", "question", "lecture", "thought"];
 const TRASH_DAYS = 30;
+const COURSES = ["기초반", "실전반", "지방투자기초반", "열반스쿨", "특강", "기타"];
+const SOURCES = ["강의 Q&A", "카페", "조모임", "임장 중", "내가 찾음", "기타"];
 
 // ───────── 상태 ─────────
 const S = {
@@ -26,6 +28,7 @@ const S = {
   region: localStorage.getItem("imbo.region") || "",
   incAll: localStorage.getItem("imbo.incAll") !== "0",
   q: "", qType: "",
+  qf: { type: "", status: "", loc: "", text: "", sort: "date", dir: -1 },
   maintained: false, warn: null, lastBackup: null,
   unsub: null
 };
@@ -209,6 +212,11 @@ function renderBanner() {
 
 // 카드 목록
 function cardTitle(c) {
+  if (c.type === "lecture") {
+    const head = [c.course, c.round ? `${c.round}강` : ""].filter(Boolean).join(" ");
+    const t = c.title || String(c.body || "").split("\n")[0].slice(0, 40) || "(강의명 없음)";
+    return head ? `[${head}] ${t}` : t;
+  }
   if (c.title) return c.title;
   const first = String(c.body || "").split("\n")[0].trim();
   return first.length > 40 ? first.slice(0, 40) + "…" : first || "(내용 없음)";
@@ -220,8 +228,50 @@ function fmtDate(ms) {
   const md = `${d.getMonth() + 1}.${d.getDate()}`;
   return d.getFullYear() === now.getFullYear() ? md : `${String(d.getFullYear()).slice(2)}.${md}`;
 }
-function chips(c) {
+// 검색에 함께 넣을 글 (답변, 강의 정보, 이전 생각, 입지·지역 이름)
+function searchText(c) {
+  return [
+    (c.answers || []).map((a) => `${a.who || ""} ${a.source || ""} ${a.text || ""}`).join(" "),
+    c.lecture || "", c.course || "", c.teacher || "", c.round ? `${c.round}강` : "",
+    (c.history || []).map((h) => h.body).join(" "),
+    (c.locs || []).map((k) => LOC[k]?.n).join(" "), regionLabel(c.region)
+  ].join(" ");
+}
+function whoOf(c) {
+  if (c.type === "lecture") return [c.course, c.round ? `${c.round}강` : "", c.teacher].filter(Boolean).join(" · ");
+  return [...new Set((c.answers || []).map((a) => a.who).filter(Boolean))].join(", ") || "—";
+}
+const isOpenQ = (c) => c.type === "question" && c.status !== "done";
+
+// 비슷한 질문 찾기 (두 글자씩 쪼개서 겹치는 비율)
+function bigrams(s) {
+  const n = String(s || "").toLowerCase().replace(/[\s?.!,~]/g, "");
+  const set = new Set();
+  for (let i = 0; i < n.length - 1; i++) set.add(n.slice(i, i + 2));
+  return set;
+}
+function similarity(a, b) {
+  const A = bigrams(a), Bs = bigrams(b);
+  if (!A.size || !Bs.size) return 0;
+  let inter = 0;
+  A.forEach((x) => Bs.has(x) && inter++);
+  return inter / (A.size + Bs.size - inter);
+}
+
+function badges(c) {
   const out = [];
+  if (c.type === "question") {
+    out.push(c.status === "done" ? `<span class="chip ok">✅ 해결</span>` : `<span class="chip warnc">❓ 미해결</span>`);
+    if ((c.answers || []).length) out.push(`<span class="chip">💬 답변 ${c.answers.length}</span>`);
+  }
+  if (c.star) out.push(`<span class="chip star">⭐</span>`);
+  if ((c.history || []).length) out.push(`<span class="chip">↺ 이전 생각 ${c.history.length}</span>`);
+  if ((c.links || []).length) out.push(`<span class="chip">🔗 질문 ${c.links.length}</span>`);
+  return out.join("");
+}
+
+function chips(c) {
+  const out = [badges(c)];
   (c.locs || []).forEach((k) => LOC[k] && out.push(`<span class="chip">${LOC[k].i} ${LOC[k].n}</span>`));
   if (c.region) out.push(`<span class="chip chip-r">📍 ${esc(regionLabel(c.region))}</span>`);
   (c.free || []).forEach((t) => out.push(`<span class="chip chip-f">#${esc(t)}</span>`));
@@ -232,7 +282,9 @@ function listHTML(cards, terms, emptyMsg) {
   return `<div class="list">${cards.map((c) => {
     const t = TYPES[c.type] || TYPES.memo;
     const title = terms ? highlight(cardTitle(c), terms) : esc(cardTitle(c));
-    const sn = terms ? snippet(c.body, terms) : esc(String(c.body || "").slice(0, 120));
+    const firstAns = (c.answers || []).find((a) => a.text);
+    const base = c.body || (firstAns ? `💬 ${firstAns.text}` : "");
+    const sn = terms ? snippet(base + " " + searchText(c), terms) : esc(String(base).slice(0, 120));
     return `<div class="item" data-id="${c.id}">
       <div class="ic" title="${t[1]}">${t[0]}</div>
       <div class="main">
@@ -263,6 +315,7 @@ function viewHome() {
     <div class="tiles">
       <div class="tile"><b>${live.length}</b><span>전체 카드</span></div>
       <a class="tile" href="#/type/question"><b>${cnt((c) => c.type === "question" || c.type === "lecture")}</b><span>❓ 질문·강의</span></a>
+      <a class="tile" href="#/type/question" data-qopen="1"><b>${cnt(isOpenQ)}</b><span>❓ 미해결 질문</span></a>
       <a class="tile" href="#/type/thought"><b>${cnt((c) => c.type === "thought")}</b><span>💭 생각</span></a>
       <a class="tile" href="#/untagged"><b>${cnt(isUntagged)}</b><span>🏷 꼬리표 없는 카드</span></a>
       ${isOwner() ? `<a class="tile" href="#/trash"><b>${trash}</b><span>🗑 휴지통</span></a>` : ""}
@@ -298,16 +351,73 @@ function autoNote(k) {
 
 // 질문·강의 / 생각
 function viewType(p) {
-  const isQ = p === "question";
-  const types = isQ ? ["question", "lecture"] : ["thought"];
-  const cards = liveCards().filter((c) => types.includes(c.type)).sort(byRecent);
-  const btns = isOwner() ? (isQ
-    ? `<button class="btn btn-small" data-new="question">+ 질문</button><button class="btn btn-small" data-new="lecture">+ 강의메모</button>`
-    : `<button class="btn btn-small" data-new="thought">+ 생각</button>`) : "";
+  return p === "thought" ? viewThoughts() : viewQuestions();
+}
+
+function viewQuestions() {
+  const f = S.qf;
+  const all = liveCards().filter((c) => c.type === "question" || c.type === "lecture");
+  let rows = all;
+  if (f.type) rows = rows.filter((c) => c.type === f.type);
+  if (f.status === "open") rows = rows.filter(isOpenQ);
+  if (f.status === "done") rows = rows.filter((c) => c.type === "question" && c.status === "done");
+  if (f.loc) rows = rows.filter((c) => (c.locs || []).includes(f.loc));
+  let terms = null;
+  if (f.text.trim()) {
+    terms = parseQuery(f.text, S.synonyms);
+    rows = rows.filter((c) => matchCard(c, terms, searchText(c)) != null);
+  }
+  const keyOf = {
+    date: (c) => c.updatedAt || c.createdAt || 0,
+    title: (c) => cardTitle(c),
+    who: (c) => whoOf(c),
+    type: (c) => c.type,
+    status: (c) => (c.type === "question" ? (c.status === "done" ? 1 : 0) : 2),
+    star: (c) => (c.star ? 1 : 0)
+  }[f.sort] || ((c) => c.updatedAt);
+  rows = [...rows].sort((a, b) => {
+    const x = keyOf(a), y = keyOf(b);
+    return (x < y ? -1 : x > y ? 1 : 0) * f.dir || byRecent(a, b);
+  });
+  const openN = all.filter(isOpenQ).length;
+  const th = (k, label) => `<th data-sort="${k}" class="${f.sort === k ? "on" : ""}">${label}${f.sort === k ? (f.dir < 0 ? " ▼" : " ▲") : ""}</th>`;
+  const btns = isOwner() ? `<button class="btn btn-small" data-new="question">+ 질문</button><button class="btn btn-small" data-new="lecture">+ 강의메모</button>` : "";
+  const body = rows.map((c) => {
+    const t = TYPES[c.type];
+    const st = c.type === "question" ? (c.status === "done" ? `<span class="ok">✅ 해결</span>` : `<span class="warnt">❓ 미해결</span>`) : `<span class="muted">—</span>`;
+    const title = terms ? highlight(cardTitle(c), terms) : esc(cardTitle(c));
+    const locs = (c.locs || []).map((k) => LOC[k]?.n).filter(Boolean).join(", ") || `<span class="muted">—</span>`;
+    return `<tr class="qrow" data-id="${c.id}">
+      <td class="c-type">${t[0]} ${t[1]}</td>
+      <td class="c-title">${c.star ? "⭐ " : ""}${title}${c.private ? " 🔒" : ""}${(c.answers || []).length ? ` <span class="muted">💬${c.answers.length}</span>` : ""}</td>
+      <td class="c-who">${esc(whoOf(c))}</td>
+      <td class="c-loc">${locs}</td>
+      <td class="c-st">${st}</td>
+      <td class="c-date">${fmtDate(c.updatedAt || c.createdAt)}</td></tr>`;
+  }).join("");
   return `
-    <div class="head"><h2>${isQ ? "❓ 질문·강의정리" : "💭 생각정리"}</h2><div class="btns">${btns}</div></div>
-    <div class="note">답변 여러 개·미해결 보기·생각 바뀜 기록 같은 전용 칸은 2단계에서 추가돼요.</div>
-    ${listHTML(cards, null, isQ ? "아직 질문이나 강의메모가 없어요." : "아직 생각 카드가 없어요.")}`;
+    <div class="head"><h2>❓ 질문·강의정리</h2><div class="btns">${btns}</div></div>
+    <div class="filters">
+      <select data-f="type"><option value="">전체 종류</option><option value="question" ${f.type === "question" ? "selected" : ""}>❓ 질문</option><option value="lecture" ${f.type === "lecture" ? "selected" : ""}>📖 강의메모</option></select>
+      <select data-f="status"><option value="">전체 상태</option><option value="open" ${f.status === "open" ? "selected" : ""}>❓ 미해결만 (${openN})</option><option value="done" ${f.status === "done" ? "selected" : ""}>✅ 해결만</option></select>
+      <select data-f="loc"><option value="">전체 입지</option>${LOCS.map(([k, n, i]) => `<option value="${k}" ${f.loc === k ? "selected" : ""}>${i} ${n}</option>`).join("")}</select>
+      <input data-f="text" placeholder="목록 안에서 찾기" value="${esc(f.text)}">
+      ${f.type || f.status || f.loc || f.text ? `<button class="btn btn-small" id="qf-reset">필터 지우기</button>` : ""}
+      <span class="muted">${rows.length} / ${all.length}개</span>
+    </div>
+    ${rows.length ? `<div class="tablewrap"><table class="qt">
+      <thead><tr>${th("type", "종류")}${th("title", "제목")}${th("who", "답변자 · 강의")}<th>입지</th>${th("status", "상태")}${th("date", "날짜")}</tr></thead>
+      <tbody>${body}</tbody></table></div>`
+      : `<div class="empty">${all.length ? "조건에 맞는 카드가 없어요." : "아직 질문이나 강의메모가 없어요.<br>궁금한 걸 바로 적어 두고, 답을 들으면 채워 넣으세요."}</div>`}`;
+}
+
+function viewThoughts() {
+  const cards = liveCards().filter((c) => c.type === "thought").sort(byRecent);
+  const btns = isOwner() ? `<button class="btn btn-small" data-new="thought">+ 생각</button>` : "";
+  return `
+    <div class="head"><h2>💭 생각정리</h2><div class="btns">${btns}</div></div>
+    <div class="note">생각을 고치면 예전 생각이 자동으로 남아요. 카드를 열어 "이전 생각"에서 흐름을 볼 수 있어요.</div>
+    ${listHTML(cards, null, "아직 생각 카드가 없어요.")}`;
 }
 
 function viewUntagged() {
@@ -326,7 +436,7 @@ function viewReport() {
 function viewSearch() {
   const terms = parseQuery(S.q, S.synonyms);
   const hits = liveCards()
-    .map((c) => ({ c, s: matchCard(c, terms, [(c.locs || []).map((k) => LOC[k]?.n).join(" "), regionLabel(c.region)].join(" ")) }))
+    .map((c) => ({ c, s: matchCard(c, terms, searchText(c)) }))
     .filter((x) => x.s != null && (!S.qType || x.c.type === S.qType))
     .sort((a, b) => b.s - a.s || byRecent(a.c, b.c));
   const order = ["question", "lecture", "thought", "memo", "excel", "hojae"];
@@ -406,6 +516,24 @@ function bindContent() {
     if (!confirm("완전히 삭제할까요? 되돌릴 수 없어요.")) return;
     await F.deleteDoc(F.doc(db, "imbo_cards", b.dataset.purge)); toast("완전히 삭제했어요");
   });
+  c.querySelectorAll("tr.qrow").forEach((el) => el.onclick = () => openCard(S.cards.get(el.dataset.id)));
+  c.querySelectorAll("[data-qopen]").forEach((a) => a.onclick = () => { S.qf = { ...S.qf, type: "", status: "open", loc: "", text: "" }; });
+  c.querySelectorAll("select[data-f]").forEach((s) => s.onchange = () => { S.qf[s.dataset.f] = s.value; render(); });
+  c.querySelectorAll("th[data-sort]").forEach((th) => th.onclick = () => {
+    const k = th.dataset.sort;
+    S.qf.dir = S.qf.sort === k ? -S.qf.dir : (k === "date" || k === "star" ? -1 : 1);
+    S.qf.sort = k; render();
+  });
+  const qft = c.querySelector("input[data-f=text]");
+  if (qft) {
+    let tm;
+    qft.oninput = () => { clearTimeout(tm); tm = setTimeout(() => {
+      S.qf.text = qft.value; render();
+      const again = $("content").querySelector("input[data-f=text]");
+      again.focus(); again.setSelectionRange(again.value.length, again.value.length);
+    }, 250); };
+  }
+  const qfr = $("qf-reset"); if (qfr) qfr.onclick = () => { S.qf = { type: "", status: "", loc: "", text: "", sort: S.qf.sort, dir: S.qf.dir }; render(); };
   const clr = $("q-clear"); if (clr) clr.onclick = clearSearch;
   const crit = $("crit-edit"); if (crit) crit.onclick = () => editCriteria(crit.dataset.k);
   const hq = $("home-quick");
@@ -444,30 +572,70 @@ async function updateCard(id, patch, msg) {
 
 // 카드 열기 (주인 = 고치기 / 보기만 = 읽기)
 function openCard(card, preset = {}) {
-  if (!isOwner()) {
-    if (!card) return;
-    const t = TYPES[card.type] || TYPES.memo;
-    openModal(`<div class="sheet-h">${t[0]} ${t[1]}<button class="x" data-close>✕</button></div>
-      <h3>${esc(cardTitle(card))}</h3>
-      <div class="readbody">${esc(card.body || "").replace(/\n/g, "<br>")}</div>
-      <div class="meta">${chips(card)}</div>
-      <p class="muted">${new Date(card.updatedAt || card.createdAt).toLocaleString("ko-KR")}</p>`);
-    return;
-  }
-  const c = card || { type: "memo", title: "", body: "", locs: [], region: "", free: [], private: false, ...preset };
+  if (!card && !isOwner()) return;
+  if (!isOwner()) return openRead(card);
+  const c = card ? JSON.parse(JSON.stringify(card)) : {
+    type: "memo", title: "", body: "", locs: [], region: "", free: [], private: false,
+    answers: [], status: "open", star: false, lecture: "", course: "", teacher: "", round: "",
+    links: [], history: [], ...preset
+  };
+  c.answers = c.answers || []; c.links = c.links || []; c.history = c.history || [];
+  if (!card && c.type === "question" && !c.answers.length) c.answers.push({ who: "", source: SOURCES[0], text: "" });
   const typeOpts = EDITABLE_TYPES.includes(c.type) ? EDITABLE_TYPES : [c.type, ...EDITABLE_TYPES];
+  const whos = [...new Set(["나", ...liveCards().flatMap((x) => (x.answers || []).map((a) => a.who)).filter(Boolean)])];
+  const teachers = [...new Set(liveCards().map((x) => x.teacher).filter(Boolean))];
+  const thoughtsFrom = card ? liveCards().filter((x) => x.type === "thought" && (x.links || []).includes(card.id)) : [];
+
   openModal(`
     <div class="sheet-h">${card ? "카드 고치기" : "새 카드"}<button class="x" data-close>✕</button></div>
     <div class="types">${typeOpts.map((t) => `<label class="pill ${c.type === t ? "on" : ""}"><input type="radio" name="ctype" value="${t}" ${c.type === t ? "checked" : ""} hidden>${TYPES[t][0]} ${TYPES[t][1]}</label>`).join("")}</div>
-    <input id="c-title" class="inp" placeholder="제목 (비워 두면 내용 첫 줄)" value="${esc(c.title)}">
-    <textarea id="c-body" class="inp" rows="8" placeholder="내용">${esc(c.body)}</textarea>
+
+    <div class="sec" data-for="lecture"><div class="grid3">
+      <div><div class="lbl">과정</div><select id="c-course" class="inp"><option value="">선택</option>${COURSES.map((x) => `<option ${c.course === x ? "selected" : ""}>${x}</option>`).join("")}</select></div>
+      <div><div class="lbl">차수</div><input id="c-round" class="inp" inputmode="numeric" placeholder="예: 3" value="${esc(c.round)}"></div>
+      <div><div class="lbl">강사(튜터)</div><input id="c-teacher" class="inp" list="teacher-list" value="${esc(c.teacher)}"><datalist id="teacher-list">${teachers.map((t) => `<option value="${esc(t)}">`).join("")}</datalist></div>
+    </div></div>
+
+    <div class="lbl" id="l-title">제목</div>
+    <input id="c-title" class="inp" value="${esc(c.title)}">
+    <div id="similar" class="similar hidden"></div>
+    <div class="lbl" id="l-body">내용</div>
+    <textarea id="c-body" class="inp" rows="6">${esc(c.body)}</textarea>
+
+    <div class="sec" data-for="question">
+      <div class="lbl">답변 <span class="muted">(튜터 답변, 조원 의견, 내가 찾은 답 — 여러 개 가능)</span></div>
+      <div id="answers"></div>
+      <button class="btn btn-small" id="ans-add">+ 답변 추가</button>
+      <datalist id="who-list">${whos.map((w) => `<option value="${esc(w)}">`).join("")}</datalist>
+      <div class="grid2 mt">
+        <div><div class="lbl">관련 강의</div><input id="c-lecture" class="inp" placeholder="예: 실전반 3강" value="${esc(c.lecture)}"></div>
+        <div><div class="lbl">상태</div><div class="stat">
+          <label class="pill ${c.status !== "done" ? "on" : ""}"><input type="radio" name="cst" value="open" ${c.status !== "done" ? "checked" : ""} hidden>❓ 미해결</label>
+          <label class="pill ${c.status === "done" ? "on" : ""}"><input type="radio" name="cst" value="done" ${c.status === "done" ? "checked" : ""} hidden>✅ 해결</label>
+        </div></div>
+      </div>
+      ${thoughtsFrom.length ? `<div class="lbl mt">💭 이 질문에서 나온 생각</div><div class="linkchips">${thoughtsFrom.map((t) => `<span class="chip">${esc(cardTitle(t))}</span>`).join("")}</div>` : ""}
+    </div>
+
+    <div class="sec" data-for="thought">
+      <div class="lbl">관련 질문 <span class="muted">(이 생각이 어떤 질문에서 나왔는지)</span></div>
+      <div id="links" class="linkchips"></div>
+      <input id="link-q" class="inp" placeholder="🔍 질문 찾아서 연결하기">
+      <div id="link-sug" class="sug"></div>
+      ${c.history.length ? `<details class="hist"><summary>↺ 이전 생각 ${c.history.length}개 보기</summary>${c.history.map((h) => `
+        <div class="hitem"><div class="muted">${new Date(h.at).toLocaleString("ko-KR")}</div>${h.title ? `<b>${esc(h.title)}</b><br>` : ""}${esc(h.body).replace(/\n/g, "<br>")}</div>`).join("")}</details>` : ""}
+    </div>
+
     <div class="lbl">입지</div>
     <div class="locs">${LOCS.map(([k, n, i]) => `<label class="pill ${(c.locs || []).includes(k) ? "on" : ""}"><input type="checkbox" value="${k}" ${(c.locs || []).includes(k) ? "checked" : ""} hidden>${i} ${n}</label>`).join("")}</div>
     <div class="grid2">
       <div><div class="lbl">지역</div><select id="c-region" class="inp"></select></div>
       <div><div class="lbl">자유 꼬리표 <span class="muted">(쉼표로 구분)</span></div><input id="c-free" class="inp" placeholder="예: 리모델링, 1기신도시" value="${esc((c.free || []).join(", "))}"></div>
     </div>
-    <label class="chk lockrow"><input type="checkbox" id="c-private" ${c.private ? "checked" : ""}> 🔒 나만 보기 <span class="muted">(허용한 사람에게 안 보여요)</span></label>
+    <div class="row2">
+      <label class="chk"><input type="checkbox" id="c-star" ${c.star ? "checked" : ""}> ⭐ 중요</label>
+      <label class="chk"><input type="checkbox" id="c-private" ${c.private ? "checked" : ""}> 🔒 나만 보기 <span class="muted">(허용한 사람에게 안 보여요)</span></label>
+    </div>
     <div class="sheet-f">
       ${card ? `<button class="btn danger" id="c-del">🗑 휴지통으로</button>` : ""}
       <span class="spacer"></span>
@@ -475,30 +643,150 @@ function openCard(card, preset = {}) {
       <button class="btn btn-gold-s" id="c-save">저장</button>
     </div>
     ${card ? `<p class="muted small">만든 날 ${new Date(c.createdAt).toLocaleString("ko-KR")} · 고친 날 ${new Date(c.updatedAt).toLocaleString("ko-KR")}</p>` : ""}`);
+
   buildRegionSelect($("c-region"), c.region, false);
   const sheet = $("sheet");
-  sheet.querySelectorAll(".types input, .locs input").forEach((inp) => inp.onchange = () => {
-    if (inp.type === "radio") sheet.querySelectorAll(".types .pill").forEach((p) => p.classList.toggle("on", p.querySelector("input").checked));
-    else inp.parentElement.classList.toggle("on", inp.checked);
+  const curType = () => sheet.querySelector(".types input:checked").value;
+
+  // 종류에 따라 칸 보이기·이름 바꾸기
+  const LABELS = {
+    memo: ["제목", "제목 (비워 두면 내용 첫 줄)", "내용", "내용", 6],
+    question: ["질문", "궁금한 점을 한 줄로", "질문 설명 (선택)", "상황이나 배경을 적어 두면 나중에 이해가 쉬워요", 3],
+    lecture: ["강의명", "예: 입지 분석 — 직장과 교통", "강의 내용 정리", "배운 내용을 정리해 두세요", 12],
+    thought: ["제목", "예: 평촌은 세대 분화가 핵심", "지금 생각", "지금 내 판단을 적어 두세요. 고치면 예전 생각은 자동으로 남아요", 8]
+  };
+  const applyType = () => {
+    const t = curType();
+    sheet.querySelectorAll(".types .pill").forEach((p) => p.classList.toggle("on", p.querySelector("input").checked));
+    sheet.querySelectorAll(".sec").forEach((s) => s.classList.toggle("hidden", s.dataset.for !== t));
+    const L = LABELS[t] || LABELS.memo;
+    $("l-title").textContent = L[0]; $("c-title").placeholder = L[1];
+    $("l-body").textContent = L[2]; $("c-body").placeholder = L[3]; $("c-body").rows = L[4];
+    checkSimilar();
+  };
+  sheet.querySelectorAll(".types input").forEach((inp) => inp.onchange = applyType);
+  sheet.querySelectorAll(".locs input").forEach((inp) => inp.onchange = () => inp.parentElement.classList.toggle("on", inp.checked));
+  sheet.querySelectorAll(".stat input").forEach((inp) => inp.onchange = () =>
+    sheet.querySelectorAll(".stat .pill").forEach((p) => p.classList.toggle("on", p.querySelector("input").checked)));
+
+  // 답변 칸
+  const ans = c.answers;
+  const syncAns = () => sheet.querySelectorAll(".ans").forEach((el, i) => {
+    ans[i].who = el.querySelector(".a-who").value.trim();
+    ans[i].source = el.querySelector(".a-src").value;
+    ans[i].text = el.querySelector(".a-text").value.trim();
   });
+  const drawAns = () => {
+    $("answers").innerHTML = ans.map((a, i) => `
+      <div class="ans">
+        <div class="ans-h">
+          <input class="inp a-who" list="who-list" placeholder="답변자 (튜터·조원·나)" value="${esc(a.who)}">
+          <select class="inp a-src">${SOURCES.map((s) => `<option ${a.source === s ? "selected" : ""}>${s}</option>`).join("")}</select>
+          <button class="x a-del" data-i="${i}" title="이 답변 지우기">✕</button>
+        </div>
+        <textarea class="inp a-text" rows="3" placeholder="답변 내용">${esc(a.text)}</textarea>
+      </div>`).join("") || `<div class="muted small">아직 답변이 없어요.</div>`;
+    $("answers").querySelectorAll(".a-del").forEach((b) => b.onclick = () => { syncAns(); ans.splice(+b.dataset.i, 1); drawAns(); });
+  };
+  drawAns();
+  $("ans-add").onclick = () => { syncAns(); ans.push({ who: "", source: SOURCES[0], text: "" }); drawAns(); sheet.querySelectorAll(".a-who")[ans.length - 1].focus(); };
+
+  // 비슷한 질문 알림
+  function checkSimilar() {
+    const box = $("similar");
+    const title = $("c-title").value.trim();
+    if (curType() !== "question" || title.length < 4) { box.classList.add("hidden"); return; }
+    const hits = liveCards()
+      .filter((x) => x.type === "question" && (!card || x.id !== card.id))
+      .map((x) => ({ x, s: similarity(title, x.title) }))
+      .filter((h) => h.s >= 0.4).sort((a, b) => b.s - a.s).slice(0, 2);
+    if (!hits.length) { box.classList.add("hidden"); return; }
+    box.classList.remove("hidden");
+    box.innerHTML = `⚠ 비슷한 질문이 있어요` + hits.map(({ x }) => {
+      const a = (x.answers || []).find((y) => y.text);
+      return `<div class="sim"><b>${esc(x.title)}</b> <span class="muted">${fmtDate(x.createdAt)} · ${x.status === "done" ? "✅ 해결" : "❓ 미해결"}</span>
+        ${a ? `<div class="muted">💬 ${esc(a.who || "")}: ${esc(a.text.slice(0, 80))}${a.text.length > 80 ? "…" : ""}</div>` : ""}</div>`;
+    }).join("");
+  }
+  let simT;
+  $("c-title").oninput = () => { clearTimeout(simT); simT = setTimeout(checkSimilar, 250); };
+
+  // 관련 질문 연결 (생각 카드)
+  const links = c.links;
+  const drawLinks = () => {
+    $("links").innerHTML = links.map((id) => {
+      const q = S.cards.get(id);
+      return `<span class="chip">❓ ${esc(q ? cardTitle(q) : "(지워진 질문)")} <button class="x tiny" data-un="${id}">✕</button></span>`;
+    }).join("") || `<span class="muted small">연결된 질문이 없어요.</span>`;
+    $("links").querySelectorAll("[data-un]").forEach((b) => b.onclick = () => { links.splice(links.indexOf(b.dataset.un), 1); drawLinks(); });
+  };
+  drawLinks();
+  $("link-q").oninput = () => {
+    const v = $("link-q").value.trim();
+    if (!v) { $("link-sug").innerHTML = ""; return; }
+    const terms = parseQuery(v, S.synonyms);
+    const qs = liveCards().filter((x) => x.type === "question" && !links.includes(x.id) && matchCard(x, terms, searchText(x)) != null).slice(0, 6);
+    $("link-sug").innerHTML = qs.map((x) => `<button class="sug-i" data-link="${x.id}">❓ ${esc(cardTitle(x))}</button>`).join("") || `<div class="muted small">찾는 질문이 없어요.</div>`;
+    $("link-sug").querySelectorAll("[data-link]").forEach((b) => b.onclick = () => { links.push(b.dataset.link); $("link-q").value = ""; $("link-sug").innerHTML = ""; drawLinks(); });
+  };
+
+  applyType();
+
   const doSave = async () => {
+    const t = curType();
+    syncAns();
     const data = {
-      type: sheet.querySelector(".types input:checked").value,
+      type: t,
       title: $("c-title").value.trim(),
       body: $("c-body").value.trim(),
       locs: [...sheet.querySelectorAll(".locs input:checked")].map((x) => x.value),
       region: $("c-region").value,
       free: $("c-free").value.split(",").map((x) => x.trim().replace(/^#/, "")).filter(Boolean),
+      star: $("c-star").checked,
       private: $("c-private").checked
     };
+    if (t === "question") {
+      if (!data.title) { toast("질문을 적어 주세요", true); $("c-title").focus(); return; }
+      data.answers = ans.filter((a) => a.text || a.who).map((a) => ({ who: a.who, source: a.source, text: a.text, at: a.at || Date.now() }));
+      data.lecture = $("c-lecture").value.trim();
+      data.status = sheet.querySelector(".stat input:checked").value;
+    }
+    if (t === "lecture") {
+      data.course = $("c-course").value;
+      data.round = $("c-round").value.trim();
+      data.teacher = $("c-teacher").value.trim();
+    }
+    if (t === "thought") {
+      data.links = [...links];
+      if (card && card.type === "thought" && card.body && (card.body !== data.body || (card.title || "") !== data.title)) {
+        data.history = [{ title: card.title || "", body: card.body, at: card.updatedAt || card.createdAt }, ...(card.history || [])].slice(0, 50);
+      }
+    }
     if (!data.title && !data.body) { toast("제목이나 내용을 적어 주세요", true); return; }
-    if (await saveCard(card && card.id, data)) { closeModal(); toast("저장했어요"); }
+    if (await saveCard(card && card.id, data)) { closeModal(); toast(data.history && card && data.history.length > (card.history || []).length ? "저장했어요 (예전 생각도 남겨 뒀어요)" : "저장했어요"); }
   };
   $("c-save").onclick = doSave;
-  $("c-body").onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) doSave(); };
+  sheet.querySelectorAll("textarea").forEach((ta) => ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) doSave(); }));
   const del = $("c-del");
   if (del) del.onclick = async () => { await updateCard(card.id, { deleted: true, deletedAt: Date.now() }, "휴지통으로 옮겼어요 (30일 보관)"); closeModal(); };
   setTimeout(() => (card ? $("c-body") : $("c-title")).focus(), 50);
+}
+
+// 보기만 계정용 읽기 화면
+function openRead(card) {
+  const t = TYPES[card.type] || TYPES.memo;
+  const answers = (card.answers || []).filter((a) => a.text);
+  const links = (card.links || []).map((id) => S.cards.get(id)).filter(Boolean);
+  openModal(`<div class="sheet-h">${t[0]} ${t[1]}<button class="x" data-close>✕</button></div>
+    <h3>${card.star ? "⭐ " : ""}${esc(cardTitle(card))}</h3>
+    ${card.type === "lecture" && card.teacher ? `<p class="muted">강사: ${esc(card.teacher)}</p>` : ""}
+    ${card.body ? `<div class="readbody">${esc(card.body).replace(/\n/g, "<br>")}</div>` : ""}
+    ${card.type === "question" ? `<p>${card.status === "done" ? "✅ 해결" : "❓ 미해결"}${card.lecture ? ` · 관련 강의: ${esc(card.lecture)}` : ""}</p>
+      ${answers.map((a) => `<div class="ans read"><div class="muted">💬 ${esc(a.who || "답변")} · ${esc(a.source || "")}</div>${esc(a.text).replace(/\n/g, "<br>")}</div>`).join("")}` : ""}
+    ${links.length ? `<div class="lbl">관련 질문</div><div class="linkchips">${links.map((q) => `<span class="chip">❓ ${esc(cardTitle(q))}</span>`).join("")}</div>` : ""}
+    ${(card.history || []).length ? `<details class="hist"><summary>↺ 이전 생각 ${card.history.length}개</summary>${card.history.map((h) => `<div class="hitem"><div class="muted">${new Date(h.at).toLocaleString("ko-KR")}</div>${esc(h.body).replace(/\n/g, "<br>")}</div>`).join("")}</details>` : ""}
+    <div class="meta">${chips(card)}</div>
+    <p class="muted">${new Date(card.updatedAt || card.createdAt).toLocaleString("ko-KR")}</p>`);
 }
 
 // 빠른 메모 창
@@ -572,6 +860,9 @@ async function bindSettings() {
   $("bk-xlsx").onclick = async () => {
     const rows = liveCards().sort(byRecent).map((c) => ({
       종류: (TYPES[c.type] || TYPES.memo)[1], 제목: cardTitle(c), 내용: c.body || "",
+      답변: (c.answers || []).map((a) => `[${a.who || ""}/${a.source || ""}] ${a.text || ""}`).join("\n"),
+      상태: c.type === "question" ? (c.status === "done" ? "해결" : "미해결") : "",
+      강의: c.type === "lecture" ? whoOf(c) : (c.lecture || ""), 중요: c.star ? "⭐" : "",
       입지: (c.locs || []).map((k) => LOC[k]?.n).join(", "), 지역: regionLabel(c.region),
       꼬리표: (c.free || []).join(", "), 나만보기: c.private ? "예" : "",
       만든날: new Date(c.createdAt).toLocaleString("ko-KR"), 고친날: new Date(c.updatedAt).toLocaleString("ko-KR")
