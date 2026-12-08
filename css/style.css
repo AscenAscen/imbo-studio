@@ -329,3 +329,34 @@ table.xt { border-collapse: collapse; font-size: 13px; min-width: 100%; }
 }
 .grid3.eq { grid-template-columns: 1fr 1fr 1fr; }
 @media (max-width: 700px) { .grid3.eq { grid-template-columns: 1fr; } }
+
+/* ---------- 5단계: 입지 자동 자료 ---------- */
+.auto { margin-bottom: 6px; }
+.panel.inner { background: var(--panel-2); margin: 8px 0; }
+h3.nomb { margin: 0; }
+.chart { width: 100%; height: auto; display: block; margin: 4px 0; }
+.chart .bv { fill: var(--text); font-size: 12px; font-weight: 600; }
+.chart .bl { fill: var(--muted); font-size: 12px; }
+.chart .bref { fill: #E5484D; font-size: 12px; font-weight: 600; }
+.sumline { margin-top: 8px; padding: 9px 12px; border-radius: 10px; background: rgba(217,181,108,.08); border: 1px solid rgba(217,181,108,.3); font-size: 14px; }
+.hbars { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; max-height: 520px; overflow-y: auto; }
+.hb { display: grid; grid-template-columns: 90px 1fr 150px; gap: 8px; align-items: center; font-size: 13px; }
+.hbn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hbt { height: 14px; background: var(--panel-2); border-radius: 4px; overflow: hidden; }
+.hbt i { display: block; height: 100%; background: var(--gold); border-radius: 4px; }
+.hbv { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.big { font-size: 18px; margin-top: 8px; }
+.big b { color: var(--gold); }
+.brands { position: relative; font-size: 13px; }
+.brands summary { cursor: pointer; color: var(--muted); }
+.brands[open] { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; display: flex; flex-direction: column; gap: 4px; z-index: 5; }
+.epin { display: flex; align-items: center; gap: 3px; cursor: pointer; }
+.epin b { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; background: #fff; border: 2px solid #7FB3E0; box-shadow: 0 2px 6px rgba(0,0,0,.35); }
+.epin.mart b { border-color: #3FB37F; }
+.epin.sb b { border-color: #00704A; }
+.epin.hosp b { border-color: #F0A04B; }
+.epin.hosp.top b { border-color: #E5484D; border-width: 3px; }
+.epin span { display: none; background: rgba(16,34,29,.92); color: #fff; font-size: 12px; padding: 2px 7px; border-radius: 6px; white-space: nowrap; }
+.epin span i { color: #F0C27A; font-style: normal; }
+.epin.open span { display: inline-block; }
+@media (max-width: 700px) { .hb { grid-template-columns: 70px 1fr 110px; } }

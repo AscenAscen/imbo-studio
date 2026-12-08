@@ -1,5 +1,5 @@
 import { CONFIG_OK, OWNER, auth, db, A, F } from "./fb.js";
-import { REGIONS, SIDOS, regionLabel, regionFull } from "./regions.js";
+import { REGIONS, SIDOS, SIDO_SHORT, regionLabel, regionFull } from "./regions.js";
 import { KAKAO_JS_KEY } from "./kakao-key.js";
 import { parseQuery, matchCard, snippet, highlight, esc } from "./search.js";
 import * as B from "./backup.js";
@@ -383,7 +383,7 @@ function viewLoc(k) {
       <div class="crit-h">📌 내 판단 기준 ${isOwner() ? `<button class="btn btn-small" id="crit-edit" data-k="${k}">✏ 수정</button>` : ""}</div>
       <div class="crit-b">${cri ? esc(cri).replace(/\n/g, "<br>") : `<span class="muted">강의에서 배운 ${L.n} 판단 기준을 적어 두세요. 임보 쓸 때 바로 보고 적용해요.</span>`}</div>
     </div>
-    <div class="note">🔗 ${L.n} 자동 자료(${autoNote(k)})는 다음 단계에서 이 자리에 들어와요.</div>
+    <div class="auto">${autoHTML(k)}</div>
     ${xl.length ? `<h3 class="h">📊 올린 엑셀 <span class="muted">${xl.length}개</span></h3>${listHTML(xl)}` : ""}
     <h3 class="h">${L.n} 카드 <span class="muted">${other.length}개${S.region ? " · " + esc(regionLabel(S.region)) : ""}</span></h3>
     ${listHTML(other, null, "이 탭에 붙은 카드가 없어요.")}`;
@@ -558,6 +558,15 @@ function viewSettings() {
       <div class="row"><button class="btn" id="hst-save">저장</button><button class="btn" id="hst-reset">처음 상태로</button></div>
     </div>
 
+    <div class="panel"><h3>📥 입지 자료 자동 수집</h3>
+      ${(() => { const d = ext("dstat"); if (d === undefined) return `<p class="muted">불러오는 중…</p>`; if (!d) return `<p>🟡 아직 수집 기록이 없어요 (GitHub → Actions → 입지 자료 자동 수집 → Run workflow)</p>`;
+        const p = d.population || {}, h = d.hospitals || {};
+        return `<p class="muted">마지막 실행: ${esc(d.at || "")}</p>${d.stop ? `<p class="bad">⚠ ${esc(d.stop)}</p>` : ""}
+          <p>${p.ok ? `🟢 인구: ${esc(p.latest || "")} 기준${p.missing ? ` · 아직 ${p.missing}개 남음 (다음 실행 때 이어서 받아요)` : " · 다 받음"}` : `🔴 인구: ${esc(p.why || "아직 없음")}`}</p>
+          <p>${h.ok ? `🟢 종합병원: ${h.count}곳` : `🔴 종합병원: ${esc(h.why || "아직 없음")}`}</p>`; })()}
+      <p class="muted">한 달에 한 번(매달 3일 새벽) 자동으로 받아요. 단지 아틀라스의 학군·공급 자료는 따로 받을 필요 없이 바로 써요.</p>
+    </div>
+
     <div class="panel"><h3>📊 엑셀 자료 관리</h3>
       ${(() => { const xs = liveCards().filter((c) => c.type === "excel").sort(byRecent);
         return xs.length ? `<div class="list">${xs.map((c) => `<div class="item" data-id="${c.id}"><div class="ic">📊</div><div class="main"><div class="ttl">${esc(c.title)}${c.private ? " 🔒" : ""}</div>
@@ -585,6 +594,7 @@ function bindContent() {
   bindExcel();
   bindHojae();
   bindNews();
+  bindAuto();
   c.querySelectorAll("[data-new]").forEach((b) => b.onclick = () => openCard(null, { type: b.dataset.new, locs: b.dataset.loc ? [b.dataset.loc] : [], region: b.dataset.loc && S.region ? S.region : "" }));
   c.querySelectorAll("[data-qt]").forEach((b) => b.onclick = () => { S.qType = b.dataset.qt; render(); });
   c.querySelectorAll("[data-restore]").forEach((b) => b.onclick = () => updateCard(b.dataset.restore, { deleted: false, deletedAt: null }, "되살렸어요"));
@@ -1900,6 +1910,405 @@ function bindNews() {
     }
     toast("모두 읽음으로 바꿨어요");
   };
+}
+
+// ───────── 5단계: 입지 탭 자동 자료 ─────────
+const ATLAS = "../apt-dashboard-pro/data/";
+const GANGNAM = { lat: 37.497942, lng: 127.027621 };
+const EXT = {
+  pop: "data/population.json", hosp: "data/hospitals.json", dstat: "data/data_status.json",
+  apop: ATLAS + "population.json", school: ATLAS + "mid_school.json", supply: ATLAS + "supply.json"
+};
+S.ext = {}; S.extLoading = new Set();
+S.popMode = "pop"; S.supRent = false; S.envOn = { mart: true, hosp: true, sb: true }; S.envBrands = null;
+S.tr = null; S.sc = null; S.env = null; S.emView = null;
+function ext(name) {
+  if (name in S.ext) return S.ext[name];
+  if (!S.extLoading.has(name)) {
+    S.extLoading.add(name);
+    fetch(EXT[name] + "?t=" + Math.floor(Date.now() / 3600000), { cache: "no-cache" })
+      .then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      .then((d) => { S.ext[name] = d; S.extLoading.delete(name); render(); });
+  }
+  return undefined;
+}
+const regParts = (code) => { const r = REGIONS.find((x) => x[0] === code); return r ? { sido: r[1], sidoS: SIDO_SHORT[r[1]] || r[1], sgg: r[2] } : null; };
+const man = (n) => (n >= 10000 ? (Math.round(n / 1000) / 10).toLocaleString() + "만" : Math.round(n).toLocaleString());
+const pct = (a, b) => (a ? ((b - a) / a) * 100 : 0);
+const sgnPct = (p) => `${p > 0 ? "+" : ""}${p.toFixed(1)}%`;
+const kmTxt = (km) => (km < 1 ? Math.round(km * 1000) + "m" : km.toFixed(1) + "km");
+const needRegion = (what) => `<div class="empty small-empty">위쪽에서 <b>지역</b>을 고르면 ${what}이(가) 나와요.</div>`;
+
+// 세로 막대 그래프 (SVG)
+function barChart(labels, values, o = {}) {
+  const W = 680, H = 230, L = 46, R = 10, T = 22, Bt = 26;
+  const n = values.length;
+  if (!n) return "";
+  const max = Math.max(...values, o.ref || 0), min = Math.min(...values);
+  let y0 = 0;
+  if (o.zoom && min > 0) {
+    const span = max - min || max * 0.1;
+    y0 = Math.max(0, min - span * 1.2);
+    const mag = Math.pow(10, Math.floor(Math.log10(Math.max(1, y0))));
+    y0 = Math.floor(y0 / mag) * mag;
+  }
+  const y = (v) => T + (H - T - Bt) * (1 - (v - y0) / ((max - y0) * 1.08 || 1));
+  const bw = Math.min(46, ((W - L - R) / n) * 0.62);
+  const x = (i) => L + ((W - L - R) / n) * (i + 0.5);
+  const bars = values.map((v, i) => `
+    <rect x="${x(i) - bw / 2}" y="${y(v)}" width="${bw}" height="${Math.max(0, H - Bt - y(v))}" rx="3" fill="${(o.colors && o.colors[i]) || o.color || "#D9B56C"}" opacity="${o.dim && o.dim[i] ? 0.45 : 1}"><title>${esc(labels[i])}: ${v.toLocaleString()}</title></rect>
+    <text x="${x(i)}" y="${y(v) - 5}" text-anchor="middle" class="bv">${o.fmt ? o.fmt(v) : man(v)}</text>
+    <text x="${x(i)}" y="${H - 8}" text-anchor="middle" class="bl">${esc(labels[i])}</text>`).join("");
+  const ref = o.ref ? `<line x1="${L}" x2="${W - R}" y1="${y(o.ref)}" y2="${y(o.ref)}" stroke="#E5484D" stroke-dasharray="5 4" stroke-width="1.5"/><text x="${W - R}" y="${y(o.ref) - 4}" text-anchor="end" class="bref">${esc(o.refLabel || "")}</text>` : "";
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img"><line x1="${L}" x2="${W - R}" y1="${H - Bt}" y2="${H - Bt}" stroke="#2c4a41"/>
+    <text x="${L - 6}" y="${H - Bt}" text-anchor="end" class="bl">${y0 ? man(y0) : "0"}</text>${bars}${ref}</svg>
+    ${y0 ? `<div class="muted small">세로축은 ${man(y0)}부터 시작해요 (변화가 잘 보이게)</div>` : ""}`;
+}
+// 가로 막대 (동별)
+function hbarChart(rows) {
+  const max = Math.max(...rows.map((r) => r[1]), 1);
+  return `<div class="hbars">${rows.map(([n, v, sub]) => `<div class="hb"><span class="hbn">${esc(n)}</span>
+    <span class="hbt"><i style="width:${(v / max) * 100}%"></i></span><span class="hbv">${man(v)}${sub ? `<span class="muted"> · ${esc(sub)}</span>` : ""}</span></div>`).join("")}</div>`;
+}
+
+function autoHTML(k) {
+  try {
+    if (k === "pop") return popAuto();
+    if (k === "env") return envAuto();
+    if (k === "traffic") return trafficAuto();
+    if (k === "school") return schoolAuto();
+    if (k === "supply") return supplyAuto();
+    if (k === "job") return `<div class="note">🏢 직장 자료는 <b>📤 엑셀 올리기</b>로 사업체 통계 등을 올려 쓰세요. 지역을 고르면 그 지역 줄만 볼 수 있어요.</div>`;
+  } catch (e) { console.warn(e); return `<div class="note bad">자동 자료를 그리는 중 문제가 생겼어요: ${esc(e.message)}</div>`; }
+  return "";
+}
+
+// ── 👥 인구 ──
+function popAuto() {
+  if (!S.region) return needRegion("인구 그래프");
+  const own = ext("pop"), atlas = ext("apop");
+  if (own === undefined || atlas === undefined) return `<div class="muted">인구 자료 불러오는 중…</div>`;
+  const label = regionLabel(S.region);
+  const e = own && own.byCode && own.byCode[S.region];
+  const series = e ? Object.entries(e.s || {}).sort((a, b) => (a[0] < b[0] ? -1 : 1)) : [];
+  const modes = [["pop", "① 연도별 인구"], ["hh", "③ 세대수"], ["dong", "② 동별 인구"], ["age", "④ 연령대"]];
+  const tabs = `<div class="pills">${modes.map(([m, n]) => `<button class="pill ${S.popMode === m ? "on" : ""}" data-popm="${m}">${n}</button>`).join("")}<span class="spacer"></span><button class="btn btn-small" data-basket="pop">🧺 담기</button></div>`;
+  if (series.length < 2) {
+    const a = atlas && atlas.byCode && atlas.byCode[S.region];
+    return `<div class="panel">${tabs}
+      ${a ? `<div class="tiles"><div class="tile"><b>${man(a.pop)}</b><span>인구 (${esc(atlas.ym.slice(0, 4))}.${esc(atlas.ym.slice(4))})</span></div><div class="tile"><b>${man(a.hh)}</b><span>세대수</span></div></div>` : ""}
+      <div class="note">📥 연도별·동별 그래프는 <b>입지 자료 자동 수집</b>(GitHub Actions)이 돌고 나면 나와요. 처음엔 받을 게 많아 2~3번에 나눠 받아요.</div></div>`;
+  }
+  const yl = (ym) => (ym.slice(4) === "12" ? ym.slice(0, 4) : `${ym.slice(2, 4)}.${ym.slice(4)}`);
+  const first = series[0], last = series[series.length - 1];
+  const pP = pct(first[1][0], last[1][0]), pH = pct(first[1][1], last[1][1]);
+  const yrs = Math.round((+last[0].slice(0, 4) + (+last[0].slice(4) / 12)) - (+first[0].slice(0, 4) + 1));
+  const summary = `${label} 인구 ${man(last[1][0])}명, ${yrs}년간 ${sgnPct(pP)} · 세대수 ${man(last[1][1])} (${sgnPct(pH)})`;
+  S.popSummary = { region: S.region, text: summary, ym: last[0], src: own.source };
+  let chart;
+  if (S.popMode === "hh") chart = barChart(series.map((s) => yl(s[0])), series.map((s) => s[1][1]), { zoom: true, color: "#7FB3E0" });
+  else if (S.popMode === "dong") {
+    const d = (e.dong || []).slice(0, 40);
+    chart = d.length ? `<div class="muted small">${esc(e.dongYm.slice(0, 4))}.${esc(e.dongYm.slice(4))} 기준 · 법정동별 · 인구 많은 순</div>${hbarChart(d.map(([n, p, h]) => [n, p, `${man(h)}세대`]))}`
+      : `<div class="empty small-empty">동별 자료가 아직 없어요. 다음 자동 수집 때 받아요.</div>`;
+  } else if (S.popMode === "age") chart = `<div class="empty small-empty">연령대별 인구는 별도 API(행정안전부 연령별 인구현황) 신청이 필요해서 다음에 추가할게요.</div>`;
+  else chart = barChart(series.map((s) => yl(s[0])), series.map((s) => s[1][0]), { zoom: true });
+  return `<div class="panel">${tabs}${chart}
+    <div class="sumline">💬 ${esc(summary)}</div>
+    <div class="muted small">자료: ${esc(own.source)} (${esc(last[0].slice(0, 4))}.${esc(last[0].slice(4))} 기준, 매년 12월 값)</div></div>`;
+}
+
+// ── 🏫 학군 ──
+function schoolAuto() {
+  if (!S.region) return needRegion("중학교 학업성취도");
+  const d = ext("school");
+  if (d === undefined) return `<div class="muted">학군 자료 불러오는 중…</div>`;
+  if (!d) return `<div class="note">단지 아틀라스의 학군 자료를 불러오지 못했어요.</div>`;
+  const rp = regParts(S.region);
+  const rows = d.s.filter((r) => r[0] === rp.sidoS && r[1] === rp.sgg).sort((a, b) => b[3] - a[3]);
+  const sc = S.sc && S.sc.region === S.region ? S.sc : null;
+  return `<div class="panel"><h3>🏫 ${esc(regionLabel(S.region))} 중학교 <span class="muted">${rows.length}곳 · 학업성취도 높은 순</span></h3>
+    <div class="filters"><input id="sc-apt" placeholder="🏢 단지 이름 → 가장 가까운 중학교 찾기" value="${esc(sc ? sc.q : "")}"><button class="btn btn-small" id="sc-find">찾기</button></div>
+    <div id="sc-out">${sc ? scOutHTML(sc, d) : ""}</div>
+    ${rows.length ? `<div class="tablewrap"><table class="qt"><thead><tr><th>학교</th><th>학업성취도</th><th>특목고 진학률</th><th>응시자수</th></tr></thead><tbody>
+      ${rows.map((r) => `<tr><td class="c-title">${esc(r[2])}</td><td>${r[3]}%</td><td>${r[4]}%</td><td class="muted">${r[5]}</td></tr>`).join("")}</tbody></table></div>`
+      : `<div class="muted">이 지역 중학교 자료가 없어요.</div>`}
+    <div class="muted small">${esc(d.note)}. 2016년 이후 생긴 학교는 자료가 없어요.</div></div>`;
+}
+function scOutHTML(sc, d) {
+  if (sc.msg) return `<div class="muted">${esc(sc.msg)}</div>`;
+  return `<div class="panel inner"><b>🏢 ${esc(sc.apt.name)}</b> <span class="muted">${esc(sc.apt.addr)}</span>
+    <div class="list mt">${sc.near.map((n) => `<div class="item"><div class="ic">🏫</div><div class="main"><div class="ttl">${esc(n.name)} ${n.row ? `<span class="muted">(${n.row[3]}%, ${n.row[4]}%)</span>` : `<span class="muted">(자료없음)</span>`}</div></div><div class="side"><b>${kmTxt(n.km)}</b></div></div>`).join("") || `<div class="muted">3km 안에 중학교가 없어요.</div>`}</div>
+    <div class="muted small">표기: 학교(학업성취도, 특목고 진학률) · 직선거리</div></div>`;
+}
+
+// ── 🏗 공급 ──
+function supplyAuto() {
+  if (!S.region) return needRegion("공급 물량");
+  const d = ext("supply"), own = ext("pop"), atlas = ext("apop");
+  if (d === undefined || own === undefined || atlas === undefined) return `<div class="muted">공급 자료 불러오는 중… (조금 커서 몇 초 걸려요)</div>`;
+  if (!d) return `<div class="note">단지 아틀라스의 공급 자료를 불러오지 못했어요.</div>`;
+  const isRent = (i) => /임대|행복주택/.test(i.nm);
+  const items = d.items.filter((i) => i.c === S.region && (S.supRent || !isRent(i)));
+  const Y = new Date().getFullYear(), ys = Array.from({ length: 7 }, (_, i) => Y - 3 + i);
+  const sums = ys.map((y) => items.filter((i) => Math.floor(i.mv / 100) === y).reduce((a, i) => a + (i.hh || 0), 0));
+  const popV = (own && own.byCode && own.byCode[S.region] && Object.values(own.byCode[S.region].s || {}).slice(-1)[0]?.[0]) || (atlas && atlas.byCode && atlas.byCode[S.region] && atlas.byCode[S.region].pop) || 0;
+  const need = popV ? Math.round(popV * 0.005) : 0;
+  const ymNow = Y * 100 + new Date().getMonth() + 1;
+  const up = items.filter((i) => i.mv >= ymNow).sort((a, b) => a.mv - b.mv);
+  S.supSummary = { region: S.region, text: `${regionLabel(S.region)} 입주 물량 ${ys.map((y, i) => `${y} ${sums[i].toLocaleString()}`).join(" · ")}세대${need ? ` (적정 수요 약 ${need.toLocaleString()}세대/년)` : ""}` };
+  return `<div class="panel"><div class="filters"><h3 class="nomb">🏗 ${esc(regionLabel(S.region))} 연도별 입주 물량</h3><span class="spacer"></span>
+      <label class="chk small"><input type="checkbox" id="sup-rent" ${S.supRent ? "checked" : ""}> 임대 포함</label><button class="btn btn-small" data-basket="supply">🧺 담기</button></div>
+    ${barChart(ys.map(String), sums, { fmt: (v) => v.toLocaleString(), ref: need, refLabel: need ? `적정 수요 ${need.toLocaleString()} (인구×0.5%)` : "", colors: ys.map((y) => (y < Y ? "#5f7f74" : y === Y ? "#D9B56C" : "#F0A04B")) })}
+    <div class="sumline">💬 ${esc(S.supSummary.text)}</div>
+    <h3 class="h">앞으로 입주 <span class="muted">${up.length}곳</span></h3>
+    ${up.length ? `<div class="tablewrap"><table class="qt"><thead><tr><th>단지</th><th>입주</th><th>세대수</th><th>주소</th></tr></thead><tbody>
+      ${up.slice(0, 40).map((i) => `<tr><td class="c-title">${i.url ? `<a class="lnk" target="_blank" rel="noopener" href="${esc(i.url)}">${esc(i.nm)} ↗</a>` : esc(i.nm)}</td><td>${String(i.mv).slice(0, 4)}.${String(i.mv).slice(4)}</td><td>${(i.hh || 0).toLocaleString()}</td><td class="muted">${esc(i.ad || "")}</td></tr>`).join("")}</tbody></table></div>`
+      : `<div class="muted">예정된 입주가 없어요.</div>`}
+    <div class="muted small">자료: 청약홈 분양 정보 (단지 아틀라스 자동 수집, ${esc(d.asOf)}) · 분양 공고가 난 단지만 들어 있어요.</div></div>`;
+}
+
+// ── 🚇 교통 ──
+function trafficAuto() {
+  const t = S.tr;
+  return `<div class="panel"><h3>🚇 단지 → 강남역</h3>
+    <div class="filters"><input id="tr-apt" placeholder="🏢 단지 이름 (예: 관악성원)" value="${esc(t ? t.q : "")}"><button class="btn btn-small" id="tr-find">찾기</button></div>
+    <div id="tr-out">${t ? trOutHTML(t) : ""}</div>
+    <div class="muted small">서울·경기·인천 단지는 대중교통 시간을 자동 계산해요 (카카오 무료 한도 하루 900건, 단지 아틀라스와 합산). 결과는 저장하지 않아요.</div></div>`;
+}
+function trOutHTML(t) {
+  if (t.msg && !t.apt) return `<div class="muted">${esc(t.msg)}</div>`;
+  const a = t.apt, km = haversine(a.lat, a.lng, GANGNAM.lat, GANGNAM.lng);
+  const ok = /^(서울|경기|인천)/.test(a.addr);
+  const link = `https://map.kakao.com/?sName=${encodeURIComponent(a.name)}&eName=${encodeURIComponent("강남역 2호선")}`;
+  let res = "";
+  if (t.res) res = `<div class="big">🚇 강남역 <b>${t.res.min}분</b> (환승 ${t.res.tr ?? "?"}회)</div><div class="muted">${esc(t.res.parts.join(" → "))}</div>`;
+  else if (t.busy) res = `<div class="muted">계산 중…</div>`;
+  else if (t.msg) res = `<div class="muted">${esc(t.msg)}</div>`;
+  return `<div class="panel inner"><b>🏢 ${esc(a.name)}</b> <span class="muted">${esc(a.addr)}</span>
+    <div class="row wrap"><span class="chip">📏 강남역까지 직선 ${kmTxt(km)}</span>
+      ${ok && isOwner() && !t.res ? `<button class="btn btn-small" id="tr-calc" ${t.busy ? "disabled" : ""}>🚇 대중교통 시간 계산</button>` : ""}
+      <a class="btn btn-small" target="_blank" rel="noopener" href="${link}">카카오맵 길찾기 ↗</a>
+      ${t.res ? `<button class="btn btn-small" data-basket="traffic">🧺 담기</button>` : ""}</div>
+    ${res}${!ok ? `<div class="muted small">서울·경기·인천 밖 단지는 길찾기로 확인해 주세요.</div>` : ""}</div>`;
+}
+async function kakaoUsageReserve() {
+  const ref = F.doc(db, "users", S.user.uid, "autosync", "kakaoUsage");
+  const day = B.todayKST();
+  return F.runTransaction(db, async (tx) => {
+    const s = await tx.get(ref), d = s.exists() ? s.data() : {};
+    const n = d.day === day ? (+d.n || 0) : 0;
+    if (n >= 900) return { ok: false, n };
+    tx.set(ref, { day, n: n + 1, at: new Date().toISOString() });
+    return { ok: true, n: n + 1 };
+  });
+}
+function parseRoute(j) {
+  const P = (o) => (o && typeof o.properties === "object" && o.properties ? o.properties : o || {});
+  const routes = j && Array.isArray(j.routes) ? j.routes : [];
+  const list = routes.map((rt) => {
+    const rp = P(rt), steps = Array.isArray(rt.steps) ? rt.steps : Array.isArray(rp.steps) ? rp.steps : [];
+    const parts = [];
+    steps.forEach((s) => {
+      const sp = P(s), ty = sp.type;
+      if (ty !== "SUBWAY" && ty !== "BUS") return;
+      const vs = Array.isArray(sp.vehicles) ? sp.vehicles : Array.isArray(s.vehicles) ? s.vehicles : [];
+      const names = [...new Set(vs.map((v) => (v && v.name ? String(v.name) : "")).filter(Boolean))];
+      parts.push(ty === "SUBWAY" ? names.join("/") || "지하철" : `버스 ${names.join("/")}`.trim());
+    });
+    return { sec: +rp.totalTime || 0, min: Math.round((+rp.totalTime || 0) / 60), tr: typeof rp.transfers === "number" ? rp.transfers : null, parts };
+  }).filter((s) => s.sec > 0).sort((a, b) => a.sec - b.sec || (a.tr ?? 99) - (b.tr ?? 99));
+  return list[0] || null;
+}
+async function trCalc() {
+  const t = S.tr; if (!t || !t.apt || t.busy) return;
+  t.busy = true; t.msg = ""; render();
+  try {
+    const rs = await kakaoUsageReserve().catch(() => ({ ok: true }));
+    if (!rs.ok) { t.msg = "오늘 카카오 호출 한도(900건)에 도달했어요. 내일 다시 해 주세요."; return; }
+    const r = await fetch(`https://kakao-route.lds1414.workers.dev/route?start_x=${t.apt.lng}&start_y=${t.apt.lat}&end_x=${GANGNAM.lng}&end_y=${GANGNAM.lat}`);
+    const j = await r.json().catch(() => null);
+    if (r.status === 403) t.msg = "이 주소에서는 계산할 수 없어요 (중계 서버 허용 주소 확인 필요).";
+    else if (r.status !== 200 || !j) t.msg = `계산하지 못했어요 (응답 ${r.status}).`;
+    else { t.res = parseRoute(j); if (!t.res) t.msg = "대중교통 경로를 찾지 못했어요."; }
+  } catch (e) { t.msg = "중계 서버에 연결하지 못했어요."; }
+  finally { t.busy = false; render(); }
+}
+// 카카오 장소 검색으로 단지 찾기
+async function findApt(q) {
+  await loadKakao();
+  const K = window.kakao.maps;
+  return new Promise((ok) => new K.services.Places().keywordSearch(q, (res, st) => {
+    if (st !== K.services.Status.OK || !res.length) return ok(null);
+    const p = res.find((x) => /아파트/.test(x.category_name)) || res[0];
+    ok({ name: p.place_name, addr: p.road_address_name || p.address_name, lat: +p.y, lng: +p.x });
+  }));
+}
+
+// ── 🌳 환경 ──
+const BRANDS = ["이마트", "홈플러스", "롯데마트", "코스트코", "트레이더스", "하나로마트"];
+function envAuto() {
+  if (!S.envBrands) S.envBrands = Object.fromEntries(BRANDS.map((b) => [b, true]));
+  const on = S.envOn;
+  const ev = S.env;
+  return `<div class="panel"><div class="filters">
+      <label class="chk"><input type="checkbox" data-envon="mart" ${on.mart ? "checked" : ""}> 🛒 대형마트</label>
+      <details class="brands"><summary>브랜드 ▾</summary>${BRANDS.map((b) => `<label class="chk small"><input type="checkbox" data-brand="${b}" ${S.envBrands[b] ? "checked" : ""}> ${b}</label>`).join("")}</details>
+      <label class="chk"><input type="checkbox" data-envon="hosp" ${on.hosp ? "checked" : ""}> 🏥 종합병원</label>
+      <label class="chk"><input type="checkbox" data-envon="sb" ${on.sb ? "checked" : ""}> ☕ 스타벅스</label>
+      <span class="muted small" id="env-msg"></span></div>
+    <div id="emap" class="hmap"><div class="muted" style="padding:20px">지도 불러오는 중…</div></div>
+    <div class="filters"><input id="env-apt" placeholder="🏢 단지 이름 → 주변 개수·거리" value="${esc(ev ? ev.q : "")}">
+      <select id="env-r">${[500, 1000, 2000].map((r) => `<option value="${r}" ${(ev ? ev.r : 1000) === r ? "selected" : ""}>반경 ${r >= 1000 ? r / 1000 + "km" : r + "m"}</option>`).join("")}</select>
+      <button class="btn btn-small" id="env-find">찾기</button></div>
+    <div id="env-out">${ev && ev.out ? ev.out : ""}</div>
+    <div class="muted small">🏥 상급종합(빨강)·종합병원(주황)은 건강보험심사평가원 자료${S.ext.hosp ? "" : " (자료 수집 전이라 지금은 카카오 검색으로 대신)"} · 🛒☕는 카카오 장소 검색. 지도를 확대하면(동 단위) 보여요. 아이콘을 누르면 이름이 보여요.</div></div>`;
+}
+const isBrandMart = (name) => BRANDS.some((b) => S.envBrands[b] && name.includes(b)) && !/이마트24|에브리데이|익스프레스|노브랜드/.test(name);
+function kSearch(kind, opt) {
+  const K = window.kakao.maps, ps = new K.services.Places();
+  return new Promise((ok) => {
+    const all = [];
+    const cb = (res, st, pg) => {
+      if (st === K.services.Status.OK) all.push(...res);
+      if (st === K.services.Status.OK && pg && pg.hasNextPage && pg.current < 3) pg.nextPage(); else ok(all);
+    };
+    if (kind === "mart") ps.categorySearch("MT1", cb, opt);
+    else if (kind === "hosp") ps.categorySearch("HP8", cb, opt);
+    else ps.keywordSearch("스타벅스", cb, opt);
+  });
+}
+const pickKind = (kind, list) => kind === "mart" ? list.filter((p) => isBrandMart(p.place_name))
+  : kind === "sb" ? list.filter((p) => p.place_name.startsWith("스타벅스"))
+  : list.filter((p) => /종합병원|대학병원/.test(p.category_name)).map((p) => ({ ...p, hk: /대학병원/.test(p.category_name) ? "상급" : "종합" }));
+async function initEnvMap() {
+  const el = $("emap"); if (!el) return;
+  try { await loadKakao(); } catch (e) { el.innerHTML = `<div class="bad" style="padding:20px">${esc(e.message)}</div>`; return; }
+  if (!$("emap")) return;
+  const K = window.kakao.maps;
+  el.innerHTML = "";
+  const v = S.emView;
+  const map = new K.Map(el, { center: v ? new K.LatLng(v.lat, v.lng) : new K.LatLng(37.3943, 126.9568), level: v ? v.level : 5 });
+  const EM = { map, K, ovs: [], tiles: new Map() };
+  if (!v && S.region) new K.services.Geocoder().addressSearch(regionFull(S.region).replace(/^\S+ /, ""), (r, st) => { if (st === K.services.Status.OK && r[0]) map.setCenter(new K.LatLng(r[0].y, r[0].x)); });
+  if (S.env && S.env.apt) {
+    const a = S.env.apt, pos = new K.LatLng(a.lat, a.lng);
+    new K.CustomOverlay({ map, position: pos, content: `<div class="aptpin">🏢 ${esc(a.name)}</div>`, yAnchor: 1.4 });
+    new K.Circle({ map, center: pos, radius: S.env.r, strokeWeight: 1.5, strokeColor: "#D9B56C", strokeOpacity: .9, fillColor: "#D9B56C", fillOpacity: .07 });
+    if (!v) map.setCenter(pos);
+  }
+  const icon = { mart: "🛒", hosp: "🏥", sb: "☕" };
+  const addPin = (kind, name, lat, lng, sub) => {
+    const d = document.createElement("div");
+    d.className = `epin ${kind}${sub === "상급" ? " top" : ""}`;
+    d.innerHTML = `<b>${icon[kind]}</b><span>${esc(name)}${sub ? ` <i>${esc(sub)}</i>` : ""}</span>`;
+    d.onclick = (e) => { e.stopPropagation(); d.classList.toggle("open"); };
+    EM.ovs.push(new K.CustomOverlay({ map, position: new K.LatLng(lat, lng), content: d, yAnchor: 0.5, zIndex: kind === "hosp" ? 3 : 2 }));
+  };
+  const seen = new Set();
+  const draw = async () => {
+    const lv = map.getLevel(), b = map.getBounds();
+    S.emView = { lat: map.getCenter().getLat(), lng: map.getCenter().getLng(), level: lv };
+    const msg = $("env-msg");
+    // 종합병원: 자료 파일이 있으면 그걸로 (넓게 봐도 표시)
+    const hosp = S.ext.hosp;
+    if (S.envOn.hosp && hosp && hosp.items) {
+      hosp.items.forEach(([n, k, la, ln]) => {
+        const key = `h|${n}`; if (seen.has(key)) return;
+        if (b.contain(new K.LatLng(la, ln))) { seen.add(key); addPin("hosp", n, la, ln, k); }
+      });
+    }
+    if (lv > 6) { if (msg) msg.textContent = "🔎 더 확대하면 대형마트·스타벅스가 보여요"; return; }
+    if (msg) msg.textContent = "";
+    const sw = b.getSouthWest(), ne = b.getNorthEast(), T = 0.02;
+    for (let la = Math.floor(sw.getLat() / T) * T; la < ne.getLat(); la += T) {
+      for (let ln = Math.floor(sw.getLng() / T) * T; ln < ne.getLng(); ln += T) {
+        const tk = `${la.toFixed(2)},${ln.toFixed(2)}`;
+        if (EM.tiles.has(tk)) continue;
+        EM.tiles.set(tk, true);
+        const tb = new K.LatLngBounds(new K.LatLng(la, ln), new K.LatLng(la + T, ln + T));
+        for (const kind of ["mart", "sb", ...(hosp && hosp.items ? [] : ["hosp"])]) {
+          if (!S.envOn[kind]) continue;
+          const res = pickKind(kind, await kSearch(kind, { bounds: tb }));
+          res.forEach((p) => { const key = `${kind}|${p.id}`; if (seen.has(key)) return; seen.add(key); addPin(kind, p.place_name, +p.y, +p.x, p.hk); });
+        }
+      }
+    }
+  };
+  K.event.addListener(map, "idle", draw);
+  draw();
+}
+async function envFind() {
+  const q = $("env-apt").value.trim(); if (!q) return;
+  const r = +$("env-r").value;
+  S.env = { q, r, out: `<div class="muted">찾는 중…</div>` }; render();
+  const a = await findApt(q).catch(() => null);
+  if (!a) { S.env.out = `<div class="muted">"${esc(q)}"을(를) 찾지 못했어요.</div>`; render(); return; }
+  const K = window.kakao.maps;
+  const loc = { location: new K.LatLng(a.lat, a.lng), radius: Math.max(5000, r), sort: K.services.SortBy.DISTANCE };
+  const rows = [];
+  for (const kind of ["mart", "hosp", "sb"]) {
+    let list;
+    if (kind === "hosp" && S.ext.hosp && S.ext.hosp.items) {
+      list = S.ext.hosp.items.map(([n, k, la, ln]) => ({ place_name: n, hk: k, distance: haversine(a.lat, a.lng, la, ln) * 1000 })).sort((x, y) => x.distance - y.distance);
+    } else list = pickKind(kind, await kSearch(kind, loc)).map((p) => ({ ...p, distance: +p.distance }));
+    const inR = list.filter((p) => p.distance <= r);
+    rows.push({ kind, n: inR.length, more: kind !== "hosp" && list.length >= 15 && inR.length === list.length, near: list[0] });
+  }
+  const label = { mart: "🛒 대형마트", hosp: "🏥 종합병원", sb: "☕ 스타벅스" };
+  const rl = r >= 1000 ? r / 1000 + "km" : r + "m";
+  const text = rows.map((x) => `${label[x.kind].slice(2)} ${x.n}${x.more ? "+" : ""}곳${x.near ? ` (가장 가까운 곳 ${kmTxt(x.near.distance / 1000)})` : ""}`).join(" · ");
+  S.envSummary = { text: `${a.name} 반경 ${rl}: ${text}` };
+  S.env = { q, r, apt: a, out: `<div class="panel inner"><b>🏢 ${esc(a.name)}</b> <span class="muted">${esc(a.addr)} · 반경 ${rl}</span>
+    <div class="list mt">${rows.map((x) => `<div class="item"><div class="ic">${label[x.kind].slice(0, 2)}</div><div class="main"><div class="ttl">${label[x.kind].slice(2)} <b>${x.n}${x.more ? "+" : ""}곳</b></div>
+      ${x.near ? `<div class="sn">가장 가까운 곳: ${esc(x.near.place_name)}${x.near.hk ? ` (${esc(x.near.hk)})` : ""}</div>` : `<div class="sn">5km 안에 없음</div>`}</div>
+      <div class="side">${x.near ? `<b>${kmTxt(x.near.distance / 1000)}</b>` : ""}</div></div>`).join("")}</div>
+    <div class="row"><button class="btn btn-small" data-basket="env">🧺 담기</button></div></div>` };
+  S.emView = null; render();
+}
+
+function bindAuto() {
+  const c = $("content");
+  c.querySelectorAll("[data-popm]").forEach((b) => b.onclick = () => { S.popMode = b.dataset.popm; render(); });
+  const sr = $("sup-rent"); if (sr) sr.onchange = () => { S.supRent = sr.checked; render(); };
+  const enter = (id, fn) => { const el = $(id); if (el) el.onkeydown = (e) => { if (e.key === "Enter") fn(); }; };
+  const tf = $("tr-find");
+  if (tf) {
+    const go = async () => {
+      const q = $("tr-apt").value.trim(); if (!q) return;
+      S.tr = { q, busy: false }; render();
+      const a = await findApt(q).catch(() => null);
+      S.tr = a ? { q, apt: a } : { q, msg: `"${q}"을(를) 찾지 못했어요.` }; render();
+    };
+    tf.onclick = go; enter("tr-apt", go);
+  }
+  const tc = $("tr-calc"); if (tc) tc.onclick = trCalc;
+  const sf = $("sc-find");
+  if (sf) {
+    const go = async () => {
+      const q = $("sc-apt").value.trim(); if (!q) return;
+      const a = await findApt(q).catch(() => null);
+      if (!a) { S.sc = { q, region: S.region, msg: `"${q}"을(를) 찾지 못했어요.` }; render(); return; }
+      const K = window.kakao.maps, d = S.ext.school;
+      const list = await new Promise((ok) => new K.services.Places().categorySearch("SC4", (res, st) => ok(st === K.services.Status.OK ? res : []),
+        { location: new K.LatLng(a.lat, a.lng), radius: 3000, sort: K.services.SortBy.DISTANCE }));
+      const sidoS = a.addr.split(" ")[0].replace(/특별시|광역시|특별자치시|특별자치도|도$/g, "").slice(0, 2);
+      const near = list.filter((p) => /중학교$/.test(p.place_name)).slice(0, 3).map((p) => ({
+        name: p.place_name, km: +p.distance / 1000,
+        row: d && d.s.find((r) => r[2] === p.place_name && (!sidoS || r[0].startsWith(sidoS.slice(0, 1))))
+      }));
+      S.sc = { q, region: S.region, apt: a, near }; render();
+    };
+    sf.onclick = go; enter("sc-apt", go);
+  }
+  if ($("emap")) {
+    c.querySelectorAll("[data-envon]").forEach((cb) => cb.onchange = () => { S.envOn[cb.dataset.envon] = cb.checked; render(); });
+    c.querySelectorAll("[data-brand]").forEach((cb) => cb.onchange = () => { S.envBrands[cb.dataset.brand] = cb.checked; render(); });
+    $("env-find").onclick = envFind; enter("env-apt", envFind);
+    ext("hosp");
+    initEnvMap();
+  }
+  c.querySelectorAll("[data-basket]").forEach((b) => b.onclick = () => toast("🧺 담기는 6단계(임보 작성)에서 열려요. 지금은 요약 문장을 복사해 카드에 붙여 두세요."));
 }
 
 // ───────── 검색 입력 ─────────
