@@ -14,4 +14,4 @@ export const FIREBASE_CONFIG = {
   appId: "여기에_appId"
 };
 
-export const OWNER_EMAIL = "내이메일@gmail.com";
+export const OWNER_EMAIL = "lds1414@gmail.com";
