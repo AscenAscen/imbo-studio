@@ -1,17 +1,14 @@
 // ============================================================
 //  임보 스튜디오 설정 파일
-//  ① 아래 FIREBASE_CONFIG 값은 단지 아틀라스 저장소의
-//     js/fbconfig.js 에 있는 값을 그대로 복사해 넣으세요.
-//  ② OWNER_EMAIL 에는 내 구글 이메일(소문자)을 넣으세요.
+//  · Firebase 값은 단지 아틀라스(js/fbconfig.js)와 같은 값이에요.
+//  · OWNER_EMAIL 은 주인(나)의 구글 이메일이에요.
 // ============================================================
 
 export const FIREBASE_CONFIG = {
-  apiKey: "여기에_apiKey",
+  apiKey: "AIzaSyBXHxMFdJier5BoocDLfgR7cDTBQkNm_Zk",
   authDomain: "apt-dashboard-pro.firebaseapp.com",
   projectId: "apt-dashboard-pro",
-  storageBucket: "여기에_storageBucket",
-  messagingSenderId: "여기에_messagingSenderId",
-  appId: "여기에_appId"
+  appId: "1:405314521959:web:18be08542d2da5cdccfdc2"
 };
 
 export const OWNER_EMAIL = "lds1414@gmail.com";
