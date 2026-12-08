@@ -1,0 +1,36 @@
+name: 호재 뉴스 자동 수집
+
+# 매일 새벽 5시 30분(한국 시간)에 호재 이름과 추가 키워드로 네이버 뉴스를 찾아 임보 스튜디오에 넣어요.
+# 바로 해 보려면 Actions 화면에서 [Run workflow] 를 누르세요.
+on:
+  schedule:
+    - cron: "30 20 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imbo-news
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    name: 네이버 뉴스 찾기 · 저장
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 필요한 도구 설치
+        run: pip install -q google-auth requests
+      - name: 뉴스 수집
+        env:
+          NAVER_CLIENT_ID: ${{ secrets.NAVER_CLIENT_ID }}
+          NAVER_CLIENT_SECRET: ${{ secrets.NAVER_CLIENT_SECRET }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: python scripts/news.py
