@@ -1,10 +1,11 @@
 """임보 스튜디오 — 호재 뉴스 자동 수집
 
 호재 카드의 '뉴스 검색어'(없으면 호재 이름)와 설정의 추가 키워드로
-네이버 뉴스 검색 API를 불러, 기사 제목·링크·날짜·언론사만 Firestore(imbo_news)에 저장합니다.
+뉴스를 찾아 (네이버 API HUB 키가 있으면 네이버, 없으면 구글 뉴스 RSS — 키 필요 없음) 기사 제목·링크·날짜·언론사만 Firestore(imbo_news)에 저장합니다.
 기사 본문은 저장하지 않습니다. 90일 지난 기사 중 '출처로 추가'하지 않은 것은 지웁니다.
 """
 import email.utils, hashlib, html, json, os, re, sys, time, urllib.parse
+import xml.etree.ElementTree as ET
 
 import requests
 
@@ -117,25 +118,50 @@ class Fs:
         self.s.delete(f"{self.base}/{path}", timeout=30)
 
 
-# ───────── 네이버 뉴스 ─────────
+# ───────── 뉴스 찾기 ─────────
 def naver(kw, cid, secret):
-    r = requests.get("https://openapi.naver.com/v1/search/news.json",
-                     params={"query": kw, "display": PER_KW, "sort": "date"},
-                     headers={"X-Naver-Client-Id": cid, "X-Naver-Client-Secret": secret}, timeout=20)
-    if r.status_code == 429:
-        time.sleep(2)
-        return []
+    """네이버 뉴스 검색. 새 키(NAVER API HUB)를 먼저, 안 되면 예전 개발자센터 키 방식으로"""
+    tries = [
+        ("https://naverapihub.apigw.ntruss.com/search/v1/news", {"X-NCP-APIGW-API-KEY-ID": cid, "X-NCP-APIGW-API-KEY": secret}),
+        ("https://openapi.naver.com/v1/search/news.json", {"X-Naver-Client-Id": cid, "X-Naver-Client-Secret": secret}),
+    ]
+    last = None
+    for url, headers in tries:
+        r = requests.get(url, params={"query": kw, "display": PER_KW, "sort": "date"}, headers=headers, timeout=20)
+        if r.status_code == 429:
+            time.sleep(2)
+            return []
+        if r.status_code in (401, 403):
+            last = r
+            continue
+        r.raise_for_status()
+        return [{"title": clean(it.get("title")), "link": it.get("originallink") or it.get("link"),
+                 "pub": it.get("pubDate"), "source": None} for it in r.json().get("items", [])]
+    raise RuntimeError(f"네이버 키 인증 실패 ({last.status_code if last is not None else '?'})")
+
+
+def google(kw):
+    """구글 뉴스 RSS (키 필요 없음)"""
+    r = requests.get("https://news.google.com/rss/search",
+                     params={"q": kw, "hl": "ko", "gl": "KR", "ceid": "KR:ko"},
+                     headers={"User-Agent": "Mozilla/5.0 (imbo-studio news)"}, timeout=20)
     r.raise_for_status()
-    return r.json().get("items", [])
+    out = []
+    for it in list(ET.fromstring(r.content).iter("item"))[:PER_KW]:
+        title = clean(it.findtext("title"))
+        src = it.findtext("source") or ""
+        if src and title.endswith(" - " + src):
+            title = title[: -len(src) - 3]
+        out.append({"title": title, "link": it.findtext("link"), "pub": it.findtext("pubDate"), "source": src.strip() or None})
+    return out
 
 
 def main():
     cid = os.environ.get("NAVER_CLIENT_ID", "").strip()
     secret = os.environ.get("NAVER_CLIENT_SECRET", "").strip()
     sa = os.environ.get("FIREBASE_SERVICE_ACCOUNT", "").strip()
-    if not cid or not secret:
-        print("NAVER_CLIENT_ID / NAVER_CLIENT_SECRET 가 비어 있어요. GitHub Secrets 를 확인하세요.")
-        return 1
+    use_naver = bool(cid and secret)
+    print("뉴스 찾는 곳:", "네이버 (API HUB)" if use_naver else "구글 뉴스 RSS (네이버 키 없음)")
     if not sa:
         print("FIREBASE_SERVICE_ACCOUNT 가 비어 있어요. Firebase 서비스 계정 키(JSON)를 GitHub Secrets 에 넣어 주세요.")
         return 1
@@ -164,24 +190,24 @@ def main():
     fresh_limit = now - DAYS_FRESH * 86400000
     for kw, cards in list(kws.items())[:MAX_KW]:
         try:
-            items = naver(kw, cid, secret)
+            items = naver(kw, cid, secret) if use_naver else google(kw)
         except Exception as e:  # 한 검색어가 실패해도 나머지는 계속
             errors.append(f"{kw}: {e}")
             continue
         for it in items:
-            link = it.get("originallink") or it.get("link")
-            if not link:
+            link = it.get("link")
+            if not link or not it.get("title"):
                 continue
             try:
-                pub = int(email.utils.parsedate_to_datetime(it.get("pubDate")).timestamp() * 1000)
+                pub = int(email.utils.parsedate_to_datetime(it.get("pub")).timestamp() * 1000)
             except Exception:
                 pub = now
             if pub < fresh_limit:
                 continue
             doc_id = hashlib.sha1(link.encode()).hexdigest()[:24]
             ok = fs.create(f"imbo_news/{doc_id}", {
-                "title": clean(it.get("title")), "link": link, "naver": it.get("link") or link,
-                "source": source_of(link), "pub": pub, "at": now, "kw": kw,
+                "title": it["title"], "link": link,
+                "source": it.get("source") or source_of(link), "pub": pub, "at": now, "kw": kw,
                 "cards": sorted(cards), "status": "new",
             })
             added += 1 if ok else 0
@@ -195,6 +221,7 @@ def main():
             removed += 1
 
     fs.put("imbo_settings/news_status", {"lastRun": now, "added": added, "removed": removed,
+                                         "via": "naver" if use_naver else "google",
                                          "kwCount": len(kws), "error": "; ".join(errors)[:500]})
     print(f"검색어 {len(kws)}개 · 새 기사 {added}건 · 정리 {removed}건" + (f" · 오류 {len(errors)}건" if errors else ""))
     return 0

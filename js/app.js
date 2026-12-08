@@ -545,7 +545,7 @@ function viewSettings() {
     </div>
 
     <div class="panel"><h3>📰 뉴스 자동 수집</h3>
-      <p>${S.newsStatus && S.newsStatus.lastRun ? `🟢 마지막 수집: <b>${new Date(S.newsStatus.lastRun).toLocaleString("ko-KR")}</b> · 새 기사 ${S.newsStatus.added}건${S.newsStatus.error ? ` <span class="bad">⚠ ${esc(S.newsStatus.error)}</span>` : ""}` : "🟡 아직 수집 기록이 없어요 (GitHub에 네이버 키를 넣고 Actions에서 실행)"}</p>
+      <p>${S.newsStatus && S.newsStatus.lastRun ? `🟢 마지막 수집: <b>${new Date(S.newsStatus.lastRun).toLocaleString("ko-KR")}</b> · 새 기사 ${S.newsStatus.added}건${S.newsStatus.error ? ` <span class="bad">⚠ ${esc(S.newsStatus.error)}</span>` : ""}` : "🟡 아직 수집 기록이 없어요 (GitHub → Actions → 호재 뉴스 자동 수집 → Run workflow)"}</p>
       <p class="muted">호재 카드 이름(또는 카드의 뉴스 검색어)은 자동으로 찾아요. 그 밖에 찾고 싶은 말을 한 줄에 하나씩 적어 주세요.</p>
       <textarea id="news-kw" rows="4" class="inp wide" placeholder="안양 재건축&#10;평촌 리모델링">${esc(S.newsKw.join("\n"))}</textarea>
       <div class="row"><button class="btn" id="news-kw-save">저장</button><a class="btn" href="#/news">📰 기사 보기</a></div>
@@ -1882,7 +1882,7 @@ function viewNews() {
   const list = all.filter((n) => f === "all" ? n.status !== "hidden" : f === "used" ? n.status === "used" : n.status === "new");
   const st = S.newsStatus;
   return `<div class="head"><h2>📰 호재 뉴스</h2><a class="btn btn-small" href="#/loc/hojae">← 호재</a></div>
-    <div class="note">${st && st.lastRun ? `마지막 자동 수집: ${new Date(st.lastRun).toLocaleString("ko-KR")} · 검색어 ${st.kwCount}개 · 새 기사 ${st.added}건${st.error ? ` · ⚠ ${esc(st.error)}` : ""}` : "아직 자동 수집 기록이 없어요. 설정 안내대로 네이버 키를 넣고 Actions에서 한 번 실행해 보세요."}
+    <div class="note">${st && st.lastRun ? `마지막 자동 수집 (${st.via === "naver" ? "네이버" : "구글 뉴스"}): ${new Date(st.lastRun).toLocaleString("ko-KR")} · 검색어 ${st.kwCount}개 · 새 기사 ${st.added}건${st.error ? ` · ⚠ ${esc(st.error)}` : ""}` : "아직 자동 수집 기록이 없어요. GitHub → Actions → 호재 뉴스 자동 수집 → Run workflow 로 한 번 실행해 보세요."}
       <br>매일 새벽 5시 30분에 호재 이름(또는 뉴스 검색어)과 설정의 추가 키워드로 찾아요. 제목·링크·날짜·언론사만 저장해요.</div>
     <div class="pills">${[["new", `🆕 새 기사 ${all.filter((n) => n.status === "new").length}`], ["all", "전체"], ["used", "🔗 출처로 쓴 기사"]].map(([k, n]) => `<button class="pill ${f === k ? "on" : ""}" data-nf="${k}">${n}</button>`).join("")}
       ${f === "new" && list.length ? `<button class="btn btn-small" id="news-allread">모두 읽음</button>` : ""}</div>
