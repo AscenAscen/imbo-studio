@@ -2,6 +2,8 @@ import { CONFIG_OK, OWNER, auth, db, A, F } from "./fb.js";
 import { REGIONS, SIDOS, regionLabel } from "./regions.js";
 import { parseQuery, matchCard, snippet, highlight, esc } from "./search.js";
 import * as B from "./backup.js";
+import * as X from "./excel.js";
+import { norm } from "./search.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -29,6 +31,8 @@ const S = {
   incAll: localStorage.getItem("imbo.incAll") !== "0",
   q: "", qType: "",
   qf: { type: "", status: "", loc: "", text: "", sort: "date", dir: -1 },
+  xdata: new Map(), xAll: false, xLoading: new Set(),
+  xt: { id: "", sheet: 0, q: "", sort: -1, dir: 1, page: 0, regionOnly: true },
   maintained: false, warn: null, lastBackup: null,
   unsub: null
 };
@@ -130,7 +134,10 @@ async function maintenance() {
   try {
     const limit = Date.now() - TRASH_DAYS * 86400000;
     const old = [...S.cards.values()].filter((c) => c.deleted && (c.deletedAt || 0) < limit);
-    for (const c of old) await F.deleteDoc(F.doc(db, "imbo_cards", c.id));
+    for (const c of old) {
+      if (c.type === "excel") await X.deleteRows(c.id);
+      await F.deleteDoc(F.doc(db, "imbo_cards", c.id));
+    }
     const r = await B.autoDaily(allCards());
     if (r.warn) { S.warn = r.warn; render(); }
     const meta = await B.getMeta();
@@ -186,6 +193,7 @@ function render() {
   else if (v === "loc" && LOC[p]) html = viewLoc(p);
   else if (v === "type") html = viewType(p);
   else if (v === "untagged") html = viewUntagged();
+  else if (v === "excel" && p) html = viewExcel(p);
   else if (v === "trash" && isOwner()) html = viewTrash();
   else if (v === "settings" && isOwner()) html = viewSettings();
   else if (v === "report") html = viewReport();
@@ -270,8 +278,19 @@ function badges(c) {
   return out.join("");
 }
 
+function baseInfo(c) {
+  if (!c.baseDate) return "";
+  const [y, m] = c.baseDate.split("-").map(Number);
+  const months = (new Date().getFullYear() - y) * 12 + (new Date().getMonth() + 1 - (m || 12));
+  const label = m ? `${y}.${String(m).padStart(2, "0")}` : `${y}`;
+  return months > 12 ? `<span class="chip stale">🕰 기준 ${label} (1년 넘음)</span>` : `<span class="chip">기준 ${label}</span>`;
+}
 function chips(c) {
   const out = [badges(c)];
+  if (c.type === "excel") {
+    out.push(`<span class="chip">📊 ${(c.rowCount || 0).toLocaleString()}줄</span>`, baseInfo(c));
+    if ((c.regions || []).length) out.push(`<span class="chip chip-r">📍 지역 ${c.regions.length}곳</span>`);
+  }
   (c.locs || []).forEach((k) => LOC[k] && out.push(`<span class="chip">${LOC[k].i} ${LOC[k].n}</span>`));
   if (c.region) out.push(`<span class="chip chip-r">📍 ${esc(regionLabel(c.region))}</span>`);
   (c.free || []).forEach((t) => out.push(`<span class="chip chip-f">#${esc(t)}</span>`));
@@ -283,13 +302,13 @@ function listHTML(cards, terms, emptyMsg) {
     const t = TYPES[c.type] || TYPES.memo;
     const title = terms ? highlight(cardTitle(c), terms) : esc(cardTitle(c));
     const firstAns = (c.answers || []).find((a) => a.text);
-    const base = c.body || (firstAns ? `💬 ${firstAns.text}` : "");
+    const base = c.body || (firstAns ? `💬 ${firstAns.text}` : "") || (c.type === "excel" ? `${c.fileName || ""} · 시트 ${(c.sheets || []).length}개` : "");
     const sn = terms ? snippet(base + " " + searchText(c), terms) : esc(String(base).slice(0, 120));
     return `<div class="item" data-id="${c.id}">
       <div class="ic" title="${t[1]}">${t[0]}</div>
       <div class="main">
         <div class="ttl">${title}</div>
-        ${sn && (c.title || terms) ? `<div class="sn">${sn}</div>` : ""}
+        ${sn && (c.title || terms || c.type === "excel") ? `<div class="sn">${sn}</div>` : ""}
         <div class="meta">${chips(c)}</div>
       </div>
       <div class="side">${c.private ? "🔒 " : ""}${fmtDate(c.updatedAt || c.createdAt)}</div>
@@ -301,6 +320,7 @@ const byRecent = (a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a
 function regionOK(c) {
   if (!S.region) return true;
   if (c.region === S.region) return true;
+  if ((c.regions || []).includes(S.region)) return true;
   return S.incAll && c.region === "ALL";
 }
 const isUntagged = (c) => !(c.locs || []).length && !c.region && !(c.free || []).length;
@@ -334,19 +354,21 @@ function viewLoc(k) {
   const L = LOC[k];
   const cards = liveCards().filter((c) => (c.locs || []).includes(k) && regionOK(c)).sort(byRecent);
   const cri = S.criteria[k] || "";
+  const xl = cards.filter((c) => c.type === "excel"), other = cards.filter((c) => c.type !== "excel");
   return `
     <div class="head"><h2>${L.i} ${L.n}</h2>
-      ${isOwner() ? `<button class="btn btn-small" data-new="memo" data-loc="${k}">+ 이 탭에 카드 추가</button>` : ""}</div>
+      ${isOwner() ? `<div class="btns"><button class="btn btn-small" data-upload="${k}">📤 엑셀 올리기</button><button class="btn btn-small" data-new="memo" data-loc="${k}">+ 카드 추가</button></div>` : ""}</div>
     <div class="panel crit">
       <div class="crit-h">📌 내 판단 기준 ${isOwner() ? `<button class="btn btn-small" id="crit-edit" data-k="${k}">✏ 수정</button>` : ""}</div>
       <div class="crit-b">${cri ? esc(cri).replace(/\n/g, "<br>") : `<span class="muted">강의에서 배운 ${L.n} 판단 기준을 적어 두세요. 임보 쓸 때 바로 보고 적용해요.</span>`}</div>
     </div>
     <div class="note">🔗 ${L.n} 자동 자료(${autoNote(k)})는 다음 단계에서 이 자리에 들어와요.</div>
-    <h3 class="h">${L.n} 카드 <span class="muted">${cards.length}개${S.region ? " · " + esc(regionLabel(S.region)) : ""}</span></h3>
-    ${listHTML(cards, null, "이 탭에 붙은 카드가 없어요.")}`;
+    ${xl.length ? `<h3 class="h">📊 올린 엑셀 <span class="muted">${xl.length}개</span></h3>${listHTML(xl)}` : ""}
+    <h3 class="h">${L.n} 카드 <span class="muted">${other.length}개${S.region ? " · " + esc(regionLabel(S.region)) : ""}</span></h3>
+    ${listHTML(other, null, "이 탭에 붙은 카드가 없어요.")}`;
 }
 function autoNote(k) {
-  return { pop: "인구 막대그래프", job: "엑셀 업로드·표 보기", traffic: "강남역까지 시간", school: "중학교 학업성취도", env: "대형마트·종합병원·스타벅스 지도", supply: "공급 물량", hojae: "단계 보드·타임라인·지도·뉴스" }[k];
+  return { pop: "인구 막대그래프", job: "주요 기업 지도", traffic: "강남역까지 시간", school: "중학교 학업성취도", env: "대형마트·종합병원·스타벅스 지도", supply: "공급 물량", hojae: "단계 보드·타임라인·지도·뉴스" }[k];
 }
 
 // 질문·강의 / 생각
@@ -443,12 +465,14 @@ function viewSearch() {
   const typeChips = [["", "전체"], ...order.map((t) => [t, TYPES[t][0] + " " + TYPES[t][1]])]
     .map(([t, n]) => `<button class="pill ${S.qType === t ? "on" : ""}" data-qt="${t}">${n}</button>`).join("");
   let body = "";
-  if (!hits.length) body = `<div class="empty">"${esc(S.q)}" 검색 결과가 없어요.<br><span class="muted">설정 → 동의어 사전에 비슷한 말을 넣어 두면 더 잘 찾아요.</span></div>`;
+  const xhtml = !S.qType || S.qType === "excel" ? excelSearchHTML(terms) : "";
+  if (!hits.length && !xhtml) body = `<div class="empty small-empty">카드에서는 "${esc(S.q)}"을(를) 찾지 못했어요.<br><span class="muted">설정 → 동의어 사전에 비슷한 말을 넣어 두면 더 잘 찾아요.</span></div>`;
   else for (const t of order) {
     const g = hits.filter((x) => x.c.type === t).map((x) => x.c);
     if (g.length) body += `<h3 class="h">${TYPES[t][0]} ${TYPES[t][1]} <span class="muted">${g.length}</span></h3>${listHTML(g, terms)}`;
   }
-  return `<div class="head"><h2>🔍 "${esc(S.q)}" <span class="muted">${hits.length}건</span></h2>
+  body += xhtml;
+  return `<div class="head"><h2>🔍 "${esc(S.q)}" <span class="muted">카드 ${hits.length}건</span></h2>
     <button class="btn btn-small" id="q-clear">✕ 검색 닫기</button></div>
     <div class="pills">${typeChips}</div>${body}`;
 }
@@ -499,6 +523,15 @@ function viewSettings() {
       <p class="muted">백업 파일(.json)은 PC나 구글 드라이브에 가끔 따로 보관해 두면 더 안전해요.</p>
     </div>
 
+    <div class="panel"><h3>📊 엑셀 자료 관리</h3>
+      ${(() => { const xs = liveCards().filter((c) => c.type === "excel").sort(byRecent);
+        return xs.length ? `<div class="list">${xs.map((c) => `<div class="item" data-id="${c.id}"><div class="ic">📊</div><div class="main"><div class="ttl">${esc(c.title)}${c.private ? " 🔒" : ""}</div>
+          <div class="meta">${chips(c)}</div></div><div class="side">${fmtDate(c.updatedAt)}</div></div>`).join("")}</div>
+          <p class="muted">총 ${xs.reduce((a, c) => a + (c.rowCount || 0), 0).toLocaleString()}줄</p>` : `<p class="muted">아직 올린 엑셀이 없어요.</p>`; })()}
+      <div class="row"><button class="btn" data-upload="">📤 엑셀 올리기</button></div>
+      <p class="muted">엑셀 표 내용은 자동 백업(보관본)에 들어가지 않아요. 원본 파일은 PC나 구글 드라이브에 따로 보관해 두세요.</p>
+    </div>
+
     <div class="panel"><h3>🗂 정리</h3>
       <div class="row wrap"><a class="btn" href="#/trash">🗑 휴지통 (${allCards().filter((c) => c.deleted).length})</a>
         <a class="btn" href="#/untagged">🏷 꼬리표 없는 카드 (${liveCards().filter(isUntagged).length})</a></div>
@@ -509,11 +542,19 @@ function viewSettings() {
 function bindContent() {
   const c = $("content");
   c.querySelectorAll(".item[data-id]").forEach((el) => el.onclick = () => openCard(S.cards.get(el.dataset.id)));
+  c.querySelectorAll("[data-upload]").forEach((b) => b.onclick = () => openUpload({ locs: b.dataset.upload ? [b.dataset.upload] : [] }));
+  c.querySelectorAll(".xhit").forEach((el) => el.onclick = () => {
+    S.xt = { id: el.dataset.xid, sheet: +el.dataset.xs, q: S.q, sort: -1, dir: 1, page: 0, regionOnly: false };
+    S.q = ""; S.qType = ""; $("q").value = ""; location.hash = "#/excel/" + el.dataset.xid;
+  });
+  bindExcel();
   c.querySelectorAll("[data-new]").forEach((b) => b.onclick = () => openCard(null, { type: b.dataset.new, locs: b.dataset.loc ? [b.dataset.loc] : [], region: b.dataset.loc && S.region ? S.region : "" }));
   c.querySelectorAll("[data-qt]").forEach((b) => b.onclick = () => { S.qType = b.dataset.qt; render(); });
   c.querySelectorAll("[data-restore]").forEach((b) => b.onclick = () => updateCard(b.dataset.restore, { deleted: false, deletedAt: null }, "되살렸어요"));
   c.querySelectorAll("[data-purge]").forEach((b) => b.onclick = async () => {
     if (!confirm("완전히 삭제할까요? 되돌릴 수 없어요.")) return;
+    const pc = S.cards.get(b.dataset.purge);
+    if (pc && pc.type === "excel") await X.deleteRows(pc.id);
     await F.deleteDoc(F.doc(db, "imbo_cards", b.dataset.purge)); toast("완전히 삭제했어요");
   });
   c.querySelectorAll("tr.qrow").forEach((el) => el.onclick = () => openCard(S.cards.get(el.dataset.id)));
@@ -572,6 +613,7 @@ async function updateCard(id, patch, msg) {
 
 // 카드 열기 (주인 = 고치기 / 보기만 = 읽기)
 function openCard(card, preset = {}) {
+  if (card && card.type === "excel") { location.hash = "#/excel/" + card.id; return; }
   if (!card && !isOwner()) return;
   if (!isOwner()) return openRead(card);
   const c = card ? JSON.parse(JSON.stringify(card)) : {
@@ -903,6 +945,354 @@ function confirmRestore(cards, label) {
       const n = await B.restoreCards(cards, (d, t) => { $("rs-go").textContent = `${d}/${t}`; });
       closeModal(); S.warn = null; toast(`${n}개 카드를 복구했어요`); render();
     } catch (e) { toast("복구 실패: " + (e.code || e.message), true); $("rs-go").disabled = false; }
+  };
+}
+
+// ───────── 📊 엑셀: 표 보기 ─────────
+const rowNormCache = new WeakMap();
+function rowNorm(r) {
+  let n = rowNormCache.get(r);
+  if (n === undefined) { n = norm(r.slice(2).join(" ")); rowNormCache.set(r, n); }
+  return n;
+}
+const rowMatch = (r, terms) => terms.every((vs) => vs.some((v) => rowNorm(r).includes(v)));
+const numOf = (v) => { const n = parseFloat(String(v).replace(/[,%\s원명개]/g, "")); return Number.isFinite(n) && /\d/.test(String(v)) ? n : null; };
+
+function ensureRows(id) {
+  if (S.xdata.has(id) || S.xLoading.has(id)) return;
+  S.xLoading.add(id);
+  X.loadRows(id, isOwner())
+    .then((d) => { S.xdata.set(id, d); })
+    .catch((e) => toast("표를 불러오지 못했어요: " + (e.code || e.message), true))
+    .finally(() => { S.xLoading.delete(id); render(); });
+}
+function loadAllX() {
+  if (S.xAll) return;
+  S.xAll = "loading";
+  X.loadAllRows(isOwner())
+    .then((m) => { m.forEach((v, k) => S.xdata.set(k, v)); S.xAll = true; })
+    .catch((e) => { S.xAll = false; toast("엑셀 내용을 불러오지 못했어요: " + (e.code || e.message), true); })
+    .finally(render);
+}
+
+function filteredRows(c) {
+  const t = S.xt;
+  const data = S.xdata.get(c.id) || [];
+  let rows = data[t.sheet] || [];
+  if (t.regionOnly && S.region) rows = rows.filter((r) => r[0] === S.region);
+  const terms = t.q.trim() ? parseQuery(t.q, S.synonyms) : null;
+  if (terms) rows = rows.filter((r) => rowMatch(r, terms));
+  if (t.sort >= 0) {
+    const i = t.sort + 2;
+    rows = [...rows].sort((a, b) => {
+      const x = numOf(a[i]), y = numOf(b[i]);
+      const d = x != null && y != null ? x - y : String(a[i]).localeCompare(String(b[i]), "ko");
+      return d * t.dir;
+    });
+  }
+  return { rows, terms };
+}
+
+function viewExcel(id) {
+  const c = S.cards.get(id);
+  if (!c) return `<div class="empty">자료를 찾을 수 없어요.</div>`;
+  if (S.xt.id !== id) S.xt = { id, sheet: 0, q: "", sort: -1, dir: 1, page: 0, regionOnly: !!S.region && (c.regions || []).includes(S.region) };
+  const t = S.xt;
+  const sheets = c.sheets || [];
+  const sh = sheets[t.sheet] || sheets[0] || { headers: [], rowCount: 0 };
+  const head = `
+    <div class="head"><h2>📊 ${esc(c.title)}${c.private ? " 🔒" : ""}</h2>
+      <div class="btns">
+        <button class="btn btn-small" onclick="history.back()">← 뒤로</button>
+        ${isOwner() ? `<button class="btn btn-small" id="x-meta">✏ 정보 수정</button><button class="btn btn-small" id="x-replace">🔄 새 버전 올리기</button>${c.deleted ? "" : `<button class="btn btn-small danger" id="x-del">🗑</button>`}` : ""}
+      </div></div>
+    ${c.deleted ? `<div class="warn">🗑 휴지통에 있는 자료예요.</div>` : ""}
+    <div class="meta xmeta">${chips(c)}<span class="chip chip-f">📄 ${esc(c.fileName || "")}</span></div>
+    ${c.body ? `<p class="muted">${esc(c.body)}</p>` : ""}`;
+  const data = S.xdata.get(id);
+  if (!data) { ensureRows(id); return head + `<div class="empty">표를 불러오는 중…</div>`; }
+  if (!(data[t.sheet] || []).length && sh.rowCount) {
+    return head + `<div class="empty">표 내용이 비어 있어요.<br><span class="muted">백업에서 되살린 자료라면 원본 엑셀을 🔄 새 버전 올리기로 다시 올려 주세요.</span></div>`;
+  }
+  const { rows, terms } = filteredRows(c);
+  const PAGE = 100;
+  const pages = Math.max(1, Math.ceil(rows.length / PAGE));
+  if (t.page >= pages) t.page = pages - 1;
+  const view = rows.slice(t.page * PAGE, t.page * PAGE + PAGE);
+  const hasReg = (c.regions || []).length > 0;
+  const cell = (v, j) => {
+    const s = String(v ?? "");
+    const html = terms ? highlight(s, terms) : esc(s);
+    return `<td class="${numOf(s) != null ? "num" : ""}${sh.regionCol === j ? " rcol" : ""}">${html}</td>`;
+  };
+  return head + `
+    ${sheets.length > 1 ? `<div class="pills">${sheets.map((x, i) => `<button class="pill ${i === t.sheet ? "on" : ""}" data-xsheet="${i}">${esc(x.name)} <span class="muted">${x.rowCount.toLocaleString()}</span></button>`).join("")}</div>` : ""}
+    <div class="filters">
+      <input data-x="q" placeholder="🔍 표 안에서 찾기" value="${esc(t.q)}">
+      ${hasReg ? `<select id="x-region"></select>
+        <label class="chk small"><input type="checkbox" id="x-ronly" ${t.regionOnly ? "checked" : ""} ${S.region ? "" : "disabled"}> 고른 지역만</label>` : ""}
+      ${t.q || t.sort >= 0 ? `<button class="btn btn-small" id="x-reset">초기화</button>` : ""}
+      <span class="muted">${rows.length.toLocaleString()} / ${sh.rowCount.toLocaleString()}줄</span>
+      <button class="btn btn-small" id="x-down">⬇ 엑셀로 내려받기</button>
+    </div>
+    <div class="xwrap"><table class="xt">
+      <thead><tr><th class="rn">줄</th>${sh.headers.map((h, j) => `<th data-xsort="${j}" class="${t.sort === j ? "on" : ""}">${esc(h)}${t.sort === j ? (t.dir > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr></thead>
+      <tbody>${view.map((r) => `<tr><td class="rn">${r[1]}</td>${r.slice(2).map(cell).join("")}</tr>`).join("") || `<tr><td colspan="${sh.headers.length + 1}" class="muted">맞는 줄이 없어요.</td></tr>`}</tbody>
+    </table></div>
+    ${pages > 1 ? `<div class="pager"><button class="btn btn-small" data-xpage="${t.page - 1}" ${t.page ? "" : "disabled"}>◀</button>
+      <span class="muted">${t.page + 1} / ${pages} 쪽</span>
+      <button class="btn btn-small" data-xpage="${t.page + 1}" ${t.page < pages - 1 ? "" : "disabled"}>▶</button></div>` : ""}
+    <p class="muted small">열 제목을 누르면 정렬돼요 (숫자는 크기순). 엑셀 원본에서의 줄 번호를 왼쪽에 보여줘요.</p>`;
+}
+
+function bindExcel() {
+  const c = $("content");
+  const id = S.xt.id, card = S.cards.get(id);
+  c.querySelectorAll("[data-xsheet]").forEach((b) => b.onclick = () => { S.xt.sheet = +b.dataset.xsheet; S.xt.page = 0; S.xt.sort = -1; render(); });
+  c.querySelectorAll("[data-xsort]").forEach((th) => th.onclick = () => {
+    const j = +th.dataset.xsort;
+    if (S.xt.sort === j) S.xt.dir = -S.xt.dir; else { S.xt.sort = j; S.xt.dir = numOf(((S.xdata.get(id) || [])[S.xt.sheet] || [])[0]?.[j + 2]) != null ? -1 : 1; }
+    S.xt.page = 0; render();
+  });
+  c.querySelectorAll("[data-xpage]").forEach((b) => b.onclick = () => { S.xt.page = +b.dataset.xpage; render(); window.scrollTo(0, 0); });
+  const q = c.querySelector("input[data-x=q]");
+  if (q) {
+    let tm;
+    q.oninput = () => { clearTimeout(tm); tm = setTimeout(() => {
+      S.xt.q = q.value; S.xt.page = 0; render();
+      const again = $("content").querySelector("input[data-x=q]"); again.focus(); again.setSelectionRange(again.value.length, again.value.length);
+    }, 250); };
+  }
+  const xr = $("x-region");
+  if (xr) {
+    buildRegionSelect(xr, S.region, true);
+    [...xr.options].forEach((o) => { if (o.value && !(card.regions || []).includes(o.value)) o.remove(); });
+    xr.querySelectorAll("optgroup").forEach((g) => { if (!g.children.length) g.remove(); });
+    xr.onchange = () => { S.region = xr.value; localStorage.setItem("imbo.region", S.region); S.xt.regionOnly = !!S.region; S.xt.page = 0; render(); };
+  }
+  const ro = $("x-ronly"); if (ro) ro.onchange = () => { S.xt.regionOnly = ro.checked; S.xt.page = 0; render(); };
+  const rs = $("x-reset"); if (rs) rs.onclick = () => { S.xt.q = ""; S.xt.sort = -1; S.xt.page = 0; render(); };
+  const dn = $("x-down");
+  if (dn) dn.onclick = async () => {
+    const sh = card.sheets[S.xt.sheet];
+    const { rows } = filteredRows(card);
+    const out = rows.map((r) => Object.fromEntries(sh.headers.map((h, j) => [h, r[j + 2]])));
+    if (!out.length) return toast("내려받을 줄이 없어요", true);
+    try { await B.downloadExcel(out, sh.name.slice(0, 30)); } catch (e) { toast(e.message, true); }
+  };
+  const meta = $("x-meta"); if (meta) meta.onclick = () => openExcelMeta(card);
+  const repl = $("x-replace"); if (repl) repl.onclick = () => openUpload({}, card);
+  const del = $("x-del");
+  if (del) del.onclick = async () => {
+    if (!confirm(`"${card.title}"을(를) 휴지통으로 옮길까요? (30일 보관)`)) return;
+    await updateCard(card.id, { deleted: true, deletedAt: Date.now() }, "휴지통으로 옮겼어요");
+    history.back();
+  };
+}
+
+// 통합 검색 결과 안의 엑셀 줄
+function excelSearchHTML(terms) {
+  const xs = liveCards().filter((c) => c.type === "excel");
+  if (!xs.length) return "";
+  if (S.xAll !== true) { loadAllX(); return `<h3 class="h">📊 엑셀 표</h3><div class="muted">엑셀 내용을 불러오는 중…</div>`; }
+  const hits = [];
+  let total = 0;
+  for (const c of xs) {
+    const data = S.xdata.get(c.id) || [];
+    data.forEach((rows, si) => rows.forEach((r) => {
+      if (rowMatch(r, terms)) { total++; if (hits.length < 40) hits.push({ c, si, r }); }
+    }));
+  }
+  if (!total) return "";
+  return `<h3 class="h">📊 엑셀 표 <span class="muted">${total.toLocaleString()}줄${total > hits.length ? ` (앞의 ${hits.length}줄만 보여요 — 눌러서 표에서 전부 보기)` : ""}</span></h3>
+    <div class="list">${hits.map(({ c, si, r }) => {
+      const sh = c.sheets[si] || { headers: [], name: "" };
+      const cells = r.slice(2).map((v, j) => ({ h: sh.headers[j], v: String(v ?? "") })).filter((x) => x.v);
+      const hitFirst = [...cells.filter((x) => terms.some((vs) => vs.some((v) => norm(x.v).includes(v)))), ...cells].filter((x, i, a) => a.indexOf(x) === i).slice(0, 7);
+      return `<div class="item xhit" data-xid="${c.id}" data-xs="${si}">
+        <div class="ic">📊</div>
+        <div class="main"><div class="ttl">${esc(c.title)} <span class="muted">› ${esc(sh.name)} › ${r[1]}행</span></div>
+          <div class="sn">${hitFirst.map((x) => `<span class="kv"><span class="muted">${esc(x.h)}</span> ${highlight(x.v, terms)}</span>`).join("")}</div></div>
+        <div class="side">${r[0] ? esc(regionLabel(r[0])) : ""}</div></div>`;
+    }).join("")}</div>`;
+}
+
+// ───────── 📊 엑셀: 올리기 창 ─────────
+function openUpload(preset = {}, replace = null) {
+  let parsed = null, fileName = "", pv = 0;
+  const thisYear = new Date().getFullYear();
+  openModal(`
+    <div class="sheet-h">📤 ${replace ? "새 버전 올리기 — " + esc(replace.title) : "엑셀 올리기"}<button class="x" data-close>✕</button></div>
+    <label class="drop" id="up-drop"><input type="file" id="up-file" accept=".xlsx,.xls,.csv" hidden>
+      <b>📂 엑셀 파일 고르기</b><span class="muted">.xlsx · .xls · .csv — 여기로 끌어다 놓아도 돼요</span></label>
+    <div id="up-body"></div>`);
+  const handle = async (file) => {
+    if (!file) return;
+    fileName = file.name;
+    $("up-body").innerHTML = `<div class="muted">"${esc(fileName)}" 읽는 중…</div>`;
+    try {
+      const sheets = await X.parseFile(file);
+      if (!sheets.length) throw new Error("내용이 있는 시트가 없어요");
+      parsed = sheets.map((s) => {
+        const hr = X.detectHeader(s.aoa);
+        const built = X.buildSheet(s.aoa, hr);
+        return { name: s.name, aoa: s.aoa, headerRow: hr, built, include: built.rows.length > 0, regionCol: X.detectRegionCol(built.headers, built.rows) };
+      });
+      pv = Math.max(0, parsed.findIndex((s) => s.include));
+      drawForm();
+    } catch (e) { $("up-body").innerHTML = `<p class="bad">파일을 읽지 못했어요: ${esc(e.message)}</p>`; }
+  };
+  $("up-file").onchange = (e) => handle(e.target.files[0]);
+  const drop = $("up-drop");
+  drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+  drop.ondragleave = () => drop.classList.remove("over");
+  drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); handle(e.dataTransfer.files[0]); };
+
+  const locsInit = replace ? replace.locs || [] : preset.locs || [];
+  const [by, bm] = replace && replace.baseDate ? replace.baseDate.split("-") : [String(thisYear), ""];
+
+  function drawPreview() {
+    const s = parsed[pv];
+    if (!s) { $("up-pv").innerHTML = ""; return; }
+    const rows = s.built.rows.slice(0, 5);
+    $("up-pv").innerHTML = `<div class="lbl">미리보기 — ${esc(s.name)} <span class="muted">(앞 5줄)</span></div>
+      <div class="xwrap small"><table class="xt"><thead><tr>${s.built.headers.map((h, j) => `<th class="${s.regionCol === j ? "rcol" : ""}">${esc(h)}</th>`).join("")}${s.regionCol >= 0 ? `<th class="rcol">→ 지역</th>` : ""}</tr></thead>
+      <tbody>${rows.map((r) => `<tr>${r.map((v, j) => `<td class="${s.regionCol === j ? "rcol" : ""}">${esc(v)}</td>`).join("")}${s.regionCol >= 0 ? `<td class="rcol">${esc(regionLabel(X.matchRegion(r[s.regionCol])) || "—")}</td>` : ""}</tr>`).join("")}</tbody></table></div>`;
+  }
+
+  function drawForm() {
+    const total = parsed.reduce((a, s) => a + s.built.rows.length, 0);
+    $("up-body").innerHTML = `
+      <p>📄 <b>${esc(fileName)}</b> <span class="muted">— 시트 ${parsed.length}개, 총 ${total.toLocaleString()}줄</span></p>
+      <div class="lbl">자료 이름</div>
+      <input id="up-title" class="inp" value="${esc(form.title ?? (replace ? replace.title : fileName.replace(/\.[^.]+$/, "")))}">
+      <div class="grid2">
+        <div><div class="lbl">자료 기준일</div><div class="row0">
+          <select id="up-y" class="inp">${Array.from({ length: 20 }, (_, i) => thisYear + 1 - i).map((y) => `<option ${String(y) === (form.y ?? by) ? "selected" : ""}>${y}</option>`).join("")}</select>
+          <select id="up-m" class="inp"><option value="">월 없음</option>${Array.from({ length: 12 }, (_, i) => i + 1).map((m) => `<option value="${m}" ${String(m) === String(form.m ?? (+bm || "")) ? "selected" : ""}>${m}월</option>`).join("")}</select>
+        </div></div>
+        <div><div class="lbl">설명 (선택)</div><input id="up-desc" class="inp" placeholder="예: 통계청 전국사업체조사" value="${esc(form.desc ?? (replace ? replace.body || "" : ""))}"></div>
+      </div>
+      <div class="lbl">입지</div>
+      <div class="locs">${LOCS.map(([k, n, i]) => { const on = (form.locs || locsInit).includes(k); return `<label class="pill ${on ? "on" : ""}"><input type="checkbox" value="${k}" ${on ? "checked" : ""} hidden>${i} ${n}</label>`; }).join("")}</div>
+      <div class="lbl">시트 <span class="muted">(머리글 줄과 지역 열은 자동으로 찾았어요. 틀리면 고쳐 주세요)</span></div>
+      <div class="sheets">${parsed.map((s, i) => `
+        <div class="shrow ${i === pv ? "on" : ""}">
+          <label class="chk"><input type="checkbox" data-inc="${i}" ${s.include ? "checked" : ""}> <b>${esc(s.name)}</b> <span class="muted">${s.built.rows.length.toLocaleString()}줄</span></label>
+          <label class="muted">머리글 줄 <input type="number" min="1" class="num" data-hr="${i}" value="${s.headerRow + 1}"></label>
+          <label class="muted">지역 열 <select data-rc="${i}"><option value="-1">없음</option>${s.built.headers.map((h, j) => `<option value="${j}" ${s.regionCol === j ? "selected" : ""}>${esc(h)}</option>`).join("")}</select></label>
+          <button class="btn btn-small" data-pv="${i}">미리보기</button>
+        </div>`).join("")}</div>
+      <div id="up-pv" class="mt"></div>
+      <label class="chk mt"><input type="checkbox" id="up-private" ${(form.priv ?? (replace && replace.private)) ? "checked" : ""}> 🔒 나만 보기</label>
+      <div class="note mt">ⓘ 원본 파일은 저장하지 않고 표 내용만 저장해요. 원본은 PC나 구글 드라이브에 보관해 두세요.</div>
+      <div id="up-dup"></div>
+      <div class="sheet-f"><span class="spacer"></span><button class="btn" data-close>취소</button><button class="btn btn-gold-s" id="up-go">${replace ? "교체해서 올리기" : "올리기"}</button></div>`;
+    const sheet = $("sheet");
+    sheet.querySelectorAll("[data-close]").forEach((b) => b.onclick = closeModal);
+    sheet.querySelectorAll(".locs input").forEach((inp) => inp.onchange = () => inp.parentElement.classList.toggle("on", inp.checked));
+    sheet.querySelectorAll("[data-inc]").forEach((cb) => cb.onchange = () => { parsed[+cb.dataset.inc].include = cb.checked; });
+    sheet.querySelectorAll("[data-hr]").forEach((inp) => inp.onchange = () => {
+      const s = parsed[+inp.dataset.hr];
+      s.headerRow = Math.max(0, Math.min(s.aoa.length - 1, (+inp.value || 1) - 1));
+      s.built = X.buildSheet(s.aoa, s.headerRow);
+      s.regionCol = X.detectRegionCol(s.built.headers, s.built.rows);
+      pv = +inp.dataset.hr; keepForm(); drawForm();
+    });
+    sheet.querySelectorAll("[data-rc]").forEach((sel) => sel.onchange = () => { parsed[+sel.dataset.rc].regionCol = +sel.value; pv = +sel.dataset.rc; drawPreview(); });
+    sheet.querySelectorAll("[data-pv]").forEach((b) => b.onclick = () => { pv = +b.dataset.pv; sheet.querySelectorAll(".shrow").forEach((r, i) => r.classList.toggle("on", i === pv)); drawPreview(); });
+    $("up-go").onclick = () => go(false);
+    drawPreview();
+  }
+  // 머리글 줄을 바꿔 다시 그릴 때 입력값 유지
+  const form = {};
+  function keepForm() {
+    form.title = $("up-title").value; form.desc = $("up-desc").value;
+    form.y = $("up-y").value; form.m = $("up-m").value; form.priv = $("up-private").checked;
+    form.locs = [...$("sheet").querySelectorAll(".locs input:checked")].map((x) => x.value);
+  }
+
+  async function go(decided, target) {
+    const title = $("up-title").value.trim();
+    const incl = parsed.filter((s) => s.include && s.built.rows.length);
+    if (!title) return toast("자료 이름을 적어 주세요", true);
+    if (!incl.length) return toast("올릴 시트를 하나 이상 골라 주세요", true);
+    const total = incl.reduce((a, s) => a + s.built.rows.length, 0);
+    if (total > X.MAX_ROWS) return toast(`한 번에 ${X.MAX_ROWS.toLocaleString()}줄까지 올릴 수 있어요 (지금 ${total.toLocaleString()}줄). 시트를 나눠 올려 주세요.`, true);
+    if (!replace && !decided) {
+      const dup = liveCards().find((c) => c.type === "excel" && (c.title === title || c.fileName === fileName));
+      if (dup) {
+        $("up-dup").innerHTML = `<div class="similar">⚠ 같은 이름의 자료가 이미 있어요: <b>${esc(dup.title)}</b> <span class="muted">${(dup.rowCount || 0).toLocaleString()}줄 · ${esc(dup.baseDate || "")}</span>
+          <div class="row"><button class="btn btn-small" id="dup-replace">기존 자료를 이걸로 교체</button><button class="btn btn-small" id="dup-keep">둘 다 두기</button></div></div>`;
+        $("dup-replace").onclick = () => go(true, dup);
+        $("dup-keep").onclick = () => go(true, null);
+        return;
+      }
+    }
+    const tgt = replace || target || null;
+    const btn = $("up-go"); btn.disabled = true;
+    const sheetPrivate = $("up-private").checked;
+    const y = $("up-y").value, m = $("up-m").value;
+    const locs = [...$("sheet").querySelectorAll(".locs input:checked")].map((x) => x.value);
+    const desc = $("up-desc").value.trim();
+    try {
+      const id = tgt ? tgt.id : F.doc(F.collection(db, "imbo_cards")).id;
+      if (tgt) { btn.textContent = "기존 표 지우는 중…"; await X.deleteRows(id); }
+      const res = await X.saveRows(id, incl.map((s) => ({ name: s.name, headers: s.built.headers, rows: s.built.rows, rowNo: s.built.rowNo, headerRow: s.headerRow, regionCol: s.regionCol })),
+        sheetPrivate, (d, t) => { btn.textContent = `저장 중 ${d}/${t}`; });
+      const now = Date.now();
+      const data = {
+        type: "excel", title, body: desc, fileName, baseDate: m ? `${y}-${String(m).padStart(2, "0")}` : y,
+        locs, region: "", regions: res.regions.slice(0, 400), sheets: res.sheets, rowCount: res.rowCount,
+        private: sheetPrivate, updatedAt: now
+      };
+      if (tgt) await F.updateDoc(F.doc(db, "imbo_cards", id), data);
+      else await F.setDoc(F.doc(db, "imbo_cards", id), { ...data, free: [], star: false, deleted: false, deletedAt: null, createdAt: now });
+      S.xdata.delete(id);
+      closeModal();
+      toast(`📊 ${res.rowCount.toLocaleString()}줄 올렸어요${res.regions.length ? ` (지역 ${res.regions.length}곳 연결)` : ""}`);
+      S.xt.id = ""; location.hash = "#/excel/" + id;
+    } catch (e) {
+      toast("올리기 실패: " + (e.code || e.message), true);
+      btn.disabled = false; btn.textContent = "다시 올리기";
+    }
+  }
+}
+
+function openExcelMeta(c) {
+  const [y, m] = (c.baseDate || "").split("-");
+  const thisYear = new Date().getFullYear();
+  openModal(`<div class="sheet-h">📊 자료 정보 수정<button class="x" data-close>✕</button></div>
+    <div class="lbl">자료 이름</div><input id="xm-title" class="inp" value="${esc(c.title)}">
+    <div class="grid2">
+      <div><div class="lbl">자료 기준일</div><div class="row0">
+        <select id="xm-y" class="inp">${Array.from({ length: 20 }, (_, i) => thisYear + 1 - i).map((v) => `<option ${String(v) === y ? "selected" : ""}>${v}</option>`).join("")}</select>
+        <select id="xm-m" class="inp"><option value="">월 없음</option>${Array.from({ length: 12 }, (_, i) => i + 1).map((v) => `<option value="${v}" ${v === +m ? "selected" : ""}>${v}월</option>`).join("")}</select></div></div>
+      <div><div class="lbl">설명</div><input id="xm-desc" class="inp" value="${esc(c.body || "")}"></div>
+    </div>
+    <div class="lbl">입지</div>
+    <div class="locs">${LOCS.map(([k, n, i]) => `<label class="pill ${(c.locs || []).includes(k) ? "on" : ""}"><input type="checkbox" value="${k}" ${(c.locs || []).includes(k) ? "checked" : ""} hidden>${i} ${n}</label>`).join("")}</div>
+    <div class="lbl">자유 꼬리표 <span class="muted">(쉼표로 구분)</span></div><input id="xm-free" class="inp" value="${esc((c.free || []).join(", "))}">
+    <div class="row2"><label class="chk"><input type="checkbox" id="xm-star" ${c.star ? "checked" : ""}> ⭐ 중요</label>
+      <label class="chk"><input type="checkbox" id="xm-private" ${c.private ? "checked" : ""}> 🔒 나만 보기</label></div>
+    <div class="sheet-f"><span class="spacer"></span><button class="btn" data-close>취소</button><button class="btn btn-gold-s" id="xm-save">저장</button></div>`);
+  const sheet = $("sheet");
+  sheet.querySelectorAll(".locs input").forEach((inp) => inp.onchange = () => inp.parentElement.classList.toggle("on", inp.checked));
+  $("xm-save").onclick = async () => {
+    const priv = $("xm-private").checked;
+    const mm = $("xm-m").value;
+    const data = {
+      title: $("xm-title").value.trim() || c.title, body: $("xm-desc").value.trim(),
+      baseDate: mm ? `${$("xm-y").value}-${String(mm).padStart(2, "0")}` : $("xm-y").value,
+      locs: [...sheet.querySelectorAll(".locs input:checked")].map((x) => x.value),
+      free: $("xm-free").value.split(",").map((x) => x.trim().replace(/^#/, "")).filter(Boolean),
+      star: $("xm-star").checked, private: priv
+    };
+    $("xm-save").disabled = true;
+    try {
+      if (priv !== !!c.private) await X.setRowsPrivate(c.id, priv);
+      if (await saveCard(c.id, data)) { closeModal(); toast("저장했어요"); }
+    } catch (e) { toast("저장 실패: " + (e.code || e.message), true); $("xm-save").disabled = false; }
   };
 }
 

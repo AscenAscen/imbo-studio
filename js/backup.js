@@ -19,7 +19,7 @@ export async function getMeta() {
 // 지금 카드 전체를 오늘 날짜로 보관
 export async function snapshot(cards) {
   const date = todayKST();
-  const json = JSON.stringify(cards);
+  const json = JSON.stringify(cards); // 엑셀 표 내용(imbo_xrows)은 용량이 커서 보관본에 넣지 않음 — 원본 파일로 다시 올리면 돼요
   const parts = Math.max(1, Math.ceil(json.length / CHUNK));
   const meta = await getMeta();
   const old = (meta.dates || []).find((x) => x.date === date);
@@ -102,7 +102,7 @@ export async function readJSONFile(file) {
 }
 
 let xlsxReady = null;
-function loadXLSX() {
+export function loadXLSX() {
   if (window.XLSX) return Promise.resolve();
   if (!xlsxReady) {
     xlsxReady = new Promise((ok, bad) => {
