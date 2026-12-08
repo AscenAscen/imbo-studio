@@ -1,0 +1,32 @@
+{
+ "at": "2026-12-08 15:10",
+ "hospitals": {
+  "ok": false,
+  "why": "병원 자료를 받지 못했어요. 공공데이터포털에서 '건강보험심사평가원_병원정보서비스' 활용신청을 확인하세요.",
+  "errors": [
+   "HTTP 403 · { \"OpenAPI_ServiceResponse\": { \"cmmMsgHeader\": { \"errMsg\": \"SERVICE_KEY_IS_NOT_REGISTERED_ERROR\", \"returnAuthMsg\": \"등록되지 않은 서비스키\", \"returnReasonCode\": \"30\" } } } ",
+   "HTTP 403 · { \"OpenAPI_ServiceResponse\": { \"cmmMsgHeader\": { \"errMsg\": \"SERVICE_KEY_IS_NOT_REGISTERED_ERROR\", \"returnAuthMsg\": \"등록되지 않은 서비스키\", \"returnReasonCode\": \"30\" } } } "
+  ]
+ },
+ "population": {
+  "ok": true,
+  "latest": "202611",
+  "newValues": 139,
+  "missing": 2666,
+  "fails": [
+   "11230 202212: <urlopen error _ssl.c:994: The handshake operation timed out",
+   "11650 202212: <urlopen error _ssl.c:994: The handshake operation timed out",
+   "11740 동: <urlopen error _ssl.c:994: The handshake operation timed out",
+   "12270 202512: <urlopen error _ssl.c:994: The handshake operation timed out",
+   "12300 202312: <urlopen error _ssl.c:994: The handshake operation timed out",
+   "12330 202212: The read operation timed out",
+   "12710 동: The read operation timed out",
+   "12720 동: The read operation timed out",
+   "12730 동: The read operation timed out",
+   "12740 동: The read operation timed out",
+   "12750 동: The read operation timed out",
+   "12760 동: <urlopen error _ssl.c:994: The handshake operation timed out"
+  ],
+  "continueNextRun": true
+ }
+}
