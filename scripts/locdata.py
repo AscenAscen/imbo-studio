@@ -260,12 +260,46 @@ def fetch_dong(way, k, c5, ym):
     return sorted([[n, v[0], v[1]] for n, v in out.items()], key=lambda x: -x[1])
 
 
+SIDO_PREFIXES = ["11", "26", "27", "28", "29", "30", "31", "36", "41", "42", "43", "44", "45", "46", "47", "48", "50", "51", "52"]
+WORKERS = 4
+
+
+def retry(fn, *a):
+    """느린 응답은 한 번 더"""
+    try:
+        return fn(*a)
+    except Exception:  # noqa: BLE001
+        time.sleep(1.5)
+        return fn(*a)
+
+
+def sido_month(way, k, prefix, ym):
+    """시도 하나의 모든 시군구 인구·세대 (한 번에) → {5자리코드: [인구, 세대]}"""
+    url, _, reg = way
+    out = {}
+    for page in range(1, 6):
+        rows, _ = call(url, k, prefix + "00000000", ym, "2", page, reg)
+        for it in rows:
+            code, _, p, h = pick(it)
+            if p is None or not code or code[5:] != "00000":
+                continue
+            out[code[:5]] = [p, h or 0]
+        if len(rows) < ROWS:
+            break
+    return out
+
+
 def run_population(k, status):
+    global TIMEOUT_SEC
+    from concurrent.futures import ThreadPoolExecutor
+    TIMEOUT_SEC = 40
     regions = read_json(os.path.join(DATA, "regions.json"), [])
     codes = sorted({r[0] for r in regions})
     names = {r[0]: r[2] for r in regions}
     cur = read_json(POP, {"byCode": {}})
     by = cur.get("byCode", {})
+    for c5 in codes:
+        by.setdefault(c5, {"n": names.get(c5, ""), "s": {}, "dong": [], "dongYm": ""})
     latest = ym_add(now().strftime("%Y%m"), -1)
     way, log = probe(k, latest)
     if not way:
@@ -279,41 +313,77 @@ def run_population(k, status):
     if latest not in yms:
         yms.append(latest)
     fails, done = [], 0
-    for c5 in codes:
-        e = by.setdefault(c5, {"n": names.get(c5, ""), "s": {}, "dong": [], "dongYm": ""})
-        for ym in yms:
-            if ym in e["s"]:
-                continue
-            if out_of_time():
-                break
-            try:
-                v = fetch_sgg(way, k, c5, ym)
-                if v:
-                    e["s"][ym] = [v["pop"], v["hh"]]
+
+    # ① 시도 단위로 한 번에 (시도 19곳 × 11개 달)
+    jobs = [(p, ym) for ym in yms for p in SIDO_PREFIXES
+            if any(c5.startswith(p) and ym not in by[c5]["s"] for c5 in codes)]
+
+    def job(pym):
+        p, ym = pym
+        try:
+            return p, ym, retry(sido_month, way, k, p, ym), None
+        except Exception as ex:  # noqa: BLE001
+            return p, ym, {}, str(ex)[:60]
+
+    with ThreadPoolExecutor(WORKERS) as ex:
+        for p, ym, got, err in ex.map(job, jobs):
+            if err:
+                fails.append(f"{p} {ym}: {err}")
+            for c5, v in got.items():
+                if c5 in by and ym not in by[c5]["s"]:
+                    by[c5]["s"][ym] = v
                     done += 1
-            except Exception as ex:  # noqa: BLE001
-                fails.append(f"{c5} {ym}: {str(ex)[:60]}")
-            time.sleep(DELAY_SEC)
-        if e.get("dongYm") != latest and not out_of_time():
-            try:
-                d = fetch_dong(way, k, c5, latest)
-                if d:
-                    e["dong"], e["dongYm"] = d, latest
-            except Exception as ex:  # noqa: BLE001
-                fails.append(f"{c5} 동: {str(ex)[:60]}")
-            time.sleep(DELAY_SEC)
+    print(f"인구(시도 단위): {done}개 받음, {time.time() - T0:.0f}초")
+
+    # ② 시도 단위에서 빠진 곳만 시군구 하나씩
+    left = [(c5, ym) for c5 in codes for ym in yms if ym not in by[c5]["s"]]
+
+    def one(cy):
+        c5, ym = cy
         if out_of_time():
-            break
-    # 오래된 달 정리 (10년 + 최신 달만 남김)
+            return c5, ym, None, "시간 부족"
+        try:
+            return c5, ym, retry(fetch_sgg, way, k, c5, ym), None
+        except Exception as ex:  # noqa: BLE001
+            return c5, ym, None, str(ex)[:60]
+
+    if left and len(left) < 600:
+        with ThreadPoolExecutor(WORKERS) as ex:
+            for c5, ym, v, err in ex.map(one, left):
+                if v:
+                    by[c5]["s"][ym] = [v["pop"], v["hh"]]
+                    done += 1
+                elif err:
+                    fails.append(f"{c5} {ym}: {err}")
+
+    # ③ 최신 달 법정동별 인구
+    need_dong = [c5 for c5 in codes if by[c5].get("dongYm") != latest]
+
+    def dong(c5):
+        if out_of_time():
+            return c5, None, "시간 부족"
+        try:
+            return c5, retry(fetch_dong, way, k, c5, latest), None
+        except Exception as ex:  # noqa: BLE001
+            return c5, None, str(ex)[:60]
+
+    with ThreadPoolExecutor(WORKERS) as ex:
+        for c5, d, err in ex.map(dong, need_dong):
+            if d:
+                by[c5]["dong"], by[c5]["dongYm"] = d, latest
+            elif err and err != "시간 부족":
+                fails.append(f"{c5} 동: {err}")
+
     keep = set(yms)
     for e in by.values():
         e["s"] = {ym: v for ym, v in sorted(e["s"].items()) if ym in keep}
-    missing = sum(1 for c5 in codes for ym in yms if ym not in by.get(c5, {}).get("s", {}))
+    missing = sum(1 for c5 in codes for ym in yms if ym not in by[c5]["s"])
+    no_dong = sum(1 for c5 in codes if by[c5].get("dongYm") != latest)
     write_json(POP, {"updated": now().strftime("%Y-%m-%d %H:%M"), "latest": latest, "yms": yms,
                      "source": "행정안전부 법정동별 주민등록 인구 및 세대현황", "byCode": by})
-    status["population"] = {"ok": True, "latest": latest, "newValues": done, "missing": missing,
-                            "fails": fails[:30], "continueNextRun": missing > 0}
-    print(f"인구: 새로 받은 값 {done}개 · 아직 못 받은 값 {missing}개")
+    status["population"] = {"ok": True, "latest": latest, "newValues": done, "missing": missing, "noDong": no_dong,
+                            "fails": fails[:30], "continueNextRun": missing > 0 or no_dong > 0}
+    print(f"인구: 새로 받은 값 {done}개 · 아직 못 받은 값 {missing}개 · 동별 자료 없는 곳 {no_dong}곳 · {time.time() - T0:.0f}초")
 
 
 # ───────── ② 종합병원 ─────────
@@ -361,13 +431,13 @@ def main():
         print(status["stop"])
         return 1
     try:
-        run_hospitals(k, status)
-    except Exception as ex:  # noqa: BLE001
-        status["hospitals"] = {"ok": False, "why": str(ex)[:200]}
-    try:
         run_population(k, status)
     except Exception as ex:  # noqa: BLE001
         status["population"] = {"ok": False, "why": str(ex)[:200]}
+    try:
+        run_hospitals(k, status)
+    except Exception as ex:  # noqa: BLE001
+        status["hospitals"] = {"ok": False, "why": str(ex)[:200]}
     write_json(STATUS, status, indent=1)
     return 0
 
