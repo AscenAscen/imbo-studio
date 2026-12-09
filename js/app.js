@@ -2383,7 +2383,54 @@ function slidePath(r, id) {
   const nums = chapNums(tocOf(r));
   return s.ch.slides.length === 1 && s.ch.name.replace(/\s*정리$/, "") === s.name.replace(/\s*정리$/, "") ? chapLabel(s.ch, nums) : `${chapLabel(s.ch, nums)} › ${s.name}`;
 }
-const slideState = (r, sl) => { const s = repSec(r, sl.id); return s.done ? "✅" : s.text.trim() ? "✍" : s.items.length ? "🧺" : sl.blank ? "⬜" : "☐"; };
+// 8단계: 등급·핵심 키워드·자동 표
+const GRADE_IDS = new Set(["pop", "job", "traffic", "hojae_tr", "school", "env", "hojae_env", "supply"]);
+const AUTO_BY_ID = { loc_onepan: "grades", top3: "top3", front_top3: "top3", priority: "priority" };
+const AUTO_NAMES = { "": "없음", grades: "등급표 (한판정리)", top3: "TOP3 표", priority: "투자 우선순위 표" };
+const flagsOf = (sl) => ({ grade: sl.grade ?? GRADE_IDS.has(sl.id), auto: sl.auto ?? AUTO_BY_ID[sl.id] ?? "" });
+const GRADE_FILL = { A: "FFFF00", B: "DDEBF7", C: "D9D9D9" };
+const RATES = ["", "◎", "○", "△", "×"];
+const T3_COLS = [["name", "단지"], ["size", "평형"], ["price", "매매/전세"], ["low", "저평가"], ["liquid", "환금성"], ["profit", "수익성"], ["principal", "원금보존"], ["risk", "리스크"], ["note", "한줄 판단"]];
+const T3_RATE = new Set(["low", "liquid", "profit", "principal"]);
+const hasGrade = (s) => !!(s.grade || (s.kw || []).some((x) => x && x.trim()) || (s.reason || "").trim());
+function gradeRows(r) {
+  return allSlides(tocOf(r)).filter((sl) => flagsOf(sl).grade).map((sl) => ({ sl, s: repSec(r, sl.id) })).filter((x) => hasGrade(x.s));
+}
+function top3All(r) {
+  const nums = chapNums(tocOf(r));
+  return allSlides(tocOf(r)).filter((sl) => flagsOf(sl).auto === "top3")
+    .flatMap((sl) => (repSec(r, sl.id).top3 || []).filter((t) => (t.name || "").trim()).map((t, i) => ({ ...t, prio: i + 1, from: sl.ch.name })));
+}
+function autoHas(r, sl) {
+  const a = flagsOf(sl).auto;
+  if (a === "grades") return gradeRows(r).length > 0;
+  if (a === "top3") return (repSec(r, sl.id).top3 || []).some((t) => (t.name || "").trim());
+  if (a === "priority") return top3All(r).length > 0;
+  return false;
+}
+const slideState = (r, sl) => { const s = repSec(r, sl.id); return s.done ? "✅" : (s.text.trim() || s.grade || (s.top3 || []).length) ? "✍" : s.items.length ? "🧺" : sl.blank ? "⬜" : "☐"; };
+const gradeChip = (g) => g ? `<b class="gchip g${g}">${g}</b>` : `<span class="muted">-</span>`;
+function gradesHTML(r) {
+  const rows = gradeRows(r);
+  if (!rows.length) return `<div class="muted small">아직 등급을 매긴 슬라이드가 없어요. 인구·직장·교통·학군·환경·공급 슬라이드에서 A/B/C를 골라 주세요.</div>`;
+  return `<div class="xwrap"><table class="xt gtab"><thead><tr><th>구분</th><th>등급</th><th>핵심 키워드</th><th>근거</th></tr></thead><tbody>${rows.map(({ sl, s }) =>
+    `<tr><td>${esc(sl.name)}</td><td>${gradeChip(s.grade)}</td><td>${(s.kw || []).filter((x) => x && x.trim()).map((k) => `#${esc(k)}`).join(" ")}</td><td>${esc(s.reason || "")}</td></tr>`).join("")}</tbody></table></div>`;
+}
+function priorityHTML(r) {
+  const all = top3All(r);
+  if (!all.length) return `<div class="muted small">임장지 결론·앞마당의 TOP3 표를 채우면 여기에 모여요.</div>`;
+  return `<div class="xwrap"><table class="xt"><thead><tr><th>구분</th><th>순위</th><th>단지</th><th>매매/전세</th><th>한줄 판단</th></tr></thead><tbody>${all.map((t) =>
+    `<tr><td>${esc(t.from)}</td><td class="prio">${t.prio}</td><td>${esc(t.name)}${t.size ? ` (${esc(t.size)})` : ""}</td><td>${esc(t.price || "")}</td><td>${esc(t.note || "")}</td></tr>`).join("")}</tbody></table></div>`;
+}
+function top3EditHTML(s) {
+  const rows = s.top3 || [];
+  return `<div class="xwrap"><table class="xt t3"><thead><tr><th>순위</th>${T3_COLS.map(([, n]) => `<th>${n}</th>`).join("")}<th></th></tr></thead><tbody>${rows.map((t, i) => `<tr>
+    <td class="prio">${i + 1}</td>${T3_COLS.map(([k]) => T3_RATE.has(k)
+      ? `<td><select class="mini" data-t3="${i}.${k}">${RATES.map((v) => `<option ${t[k] === v ? "selected" : ""}>${v}</option>`).join("")}</select></td>`
+      : `<td><input class="inp t3in t3-${k}" data-t3="${i}.${k}" value="${esc(t[k] || "")}"></td>`).join("")}
+    <td class="nowrap"><button class="btn btn-small" data-t3up="${i}" ${i ? "" : "disabled"}>↑</button><button class="btn btn-small danger" data-t3rm="${i}">✕</button></td></tr>`).join("")}</tbody></table></div>
+    ${rows.length < 5 ? `<button class="btn btn-small" id="t3-add">+ 후보 추가</button>` : ""} <span class="muted small">◎ 아주 좋음 · ○ 좋음 · △ 보통 · × 약함 · 위에 있을수록 우선순위가 높아요</span>`;
+}
 function slideOptions(r, sel) {
   const toc = tocOf(r), nums = chapNums(toc);
   return toc.map((ch) => `<optgroup label="${esc(chapLabel(ch, nums))}">${ch.slides.map((sl) => `<option value="${sl.id}" ${sel === sl.id ? "selected" : ""}>${esc(sl.name)}${sl.blank ? " ⬜" : ""}</option>`).join("")}</optgroup>`).join("");
@@ -2397,7 +2444,7 @@ function subscribeReports() {
       if (ch.type === "removed") S.reports.delete(ch.doc.id);
       else S.reports.set(ch.doc.id, { id: ch.doc.id, ...ch.doc.data() });
     });
-    if (route().v === "report" && !document.activeElement?.matches?.("#rp-text")) render();
+    if (route().v === "report" && !document.activeElement?.closest?.(".rp-write")) render();
   }, () => {});
   F.getDoc(F.doc(db, "imbo_settings", "report_tpl")).then((d) => {
     if (d.exists()) { try { S.reportTpl = JSON.parse(d.data().json || "null"); } catch (e) { /* 무시 */ } }
@@ -2570,7 +2617,7 @@ function viewReport() {
       <button class="btn btn-small" id="rp-toced">🗂 목차 편집</button><button class="btn btn-small danger" id="rp-del">🗑</button>
       <button class="btn btn-small btn-gold-s" id="rp-ppt">⬇ PPT로 내보내기</button></div></div>
     <div class="prog"><div class="bar"><i style="width:${counted.length ? (doneN / counted.length) * 100 : 0}%"></i></div><span class="muted">슬라이드 완료 ${doneN}/${counted.length} · ${esc(regionLabel(r.region) || "지역 없음")} · ${esc(r.ym || "")}</span></div>
-    <div class="rp">
+    <div class="rp ${cur && (flagsOf(cur).grade || flagsOf(cur).auto) ? "wide" : ""}">
       <div class="rp-toc">${toc.map((ch) => {
         const cs = ch.slides.filter((x) => !x.blank), cd = cs.filter((x) => repSec(r, x.id).done).length;
         return `<div class="toc-ch"><span>${esc(chapLabel(ch, nums))}</span><span class="muted">${cs.length ? `${cd}/${cs.length}` : ""}</span></div>
@@ -2600,7 +2647,14 @@ function viewReport() {
         ${crit ? `<details class="hist"><summary>📌 내 판단 기준 보기</summary><div class="hitem">${esc(crit).replace(/\n/g, "<br>")}</div></details>` : ""}
         <div class="row wrap mk-bar"><button class="btn btn-small" id="mk-hl" title="고른 글자를 노란 형광으로">🖍 형광</button><button class="btn btn-small" id="mk-red" title="고른 글자를 빨간 굵은 글씨로">🔴 빨강</button>
           <span class="muted small">글자를 고르고 누르세요 · <code>==형광==</code> <code>!!빨강!!</code></span></div>
-        <textarea id="rp-text" class="inp" rows="14" placeholder="${cur && cur.concl ? "결론: 이 지역을 어떻게 보는지, 투자 판단과 리스크를 적어 주세요" : "담은 자료를 보며 이 슬라이드 내용을 정리해 주세요\n· 로 시작하면 PPT에서 글머리표가 붙어요"}">${esc(s.text)}</textarea>
+        ${cur && flagsOf(cur).grade ? `<div class="gbox">
+          <div class="row wrap"><span class="lbl0">등급</span>${["A", "B", "C"].map((g) => `<button class="gbtn ${s.grade === g ? "on g" + g : ""}" data-grade="${g}">${g}</button>`).join("")}<span class="muted small">A 강점 · B 보통 · C 약점</span></div>
+          <div class="row wrap"><span class="lbl0">핵심 키워드</span>${[0, 1, 2].map((i) => `<input class="inp kw" data-kw="${i}" maxlength="20" placeholder="키워드 ${i + 1}" value="${esc((s.kw || [])[i] || "")}">`).join("")}</div>
+          <div class="row"><span class="lbl0">근거</span><input class="inp" id="g-reason" maxlength="80" placeholder="한 줄 근거 (예: 강남역 35분 · 신분당 환승)" value="${esc(s.reason || "")}"></div></div>` : ""}
+        ${cur && flagsOf(cur).auto === "grades" ? `<div class="abox"><div class="lbl0">📋 자동 등급표 <span class="muted small">— 각 슬라이드의 등급이 모여요</span></div>${gradesHTML(r)}</div>` : ""}
+        ${cur && flagsOf(cur).auto === "top3" ? `<div class="abox"><div class="lbl0">🏆 TOP3 표</div>${top3EditHTML(s)}</div>` : ""}
+        ${cur && flagsOf(cur).auto === "priority" ? `<div class="abox"><div class="lbl0">🥇 투자 우선순위 <span class="muted small">— TOP3 표에서 자동으로 모여요</span></div>${priorityHTML(r)}</div>` : ""}
+        <textarea id="rp-text" class="inp" rows="${cur && (flagsOf(cur).grade || flagsOf(cur).auto) ? 8 : 14}" placeholder="${cur && cur.concl ? "결론: 이 지역을 어떻게 보는지, 투자 판단과 리스크를 적어 주세요" : "담은 자료를 보며 이 슬라이드 내용을 정리해 주세요\n· 로 시작하면 PPT에서 글머리표가 붙어요"}">${esc(s.text)}</textarea>
         <div class="mk-prev ${/==|!!/.test(s.text) ? "" : "hidden"}" id="rp-prev">${markHTML(s.text)}</div>
         <div class="row wrap"><label class="chk"><input type="checkbox" id="rp-done" ${s.done ? "checked" : ""}> ✅ 작성 완료</label>
           <span class="muted small" id="rp-saved"></span>
@@ -2636,6 +2690,27 @@ function bindReport() {
     await F.deleteDoc(F.doc(db, "imbo_reports", r.id)); S.reports.delete(r.id); localStorage.removeItem("imbo.report"); toast("지웠어요"); render();
   };
   const ta = $("rp-text"), pv = $("rp-prev");
+  // 등급·키워드·근거
+  c.querySelectorAll("[data-grade]").forEach((b) => b.onclick = () => saveSec(r, k, { grade: repSec(r, k).grade === b.dataset.grade ? "" : b.dataset.grade, text: ta.value }).then(render));
+  let gt;
+  const gSave = () => { clearTimeout(gt); gt = setTimeout(() => saveSec(r, k, { kw: [0, 1, 2].map((i) => c.querySelector(`[data-kw="${i}"]`).value.trim()), reason: $("g-reason").value.trim() })
+    .then(() => { $("rp-saved") && ($("rp-saved").textContent = "✓ 저장됨"); }), 600); };
+  c.querySelectorAll("[data-kw]").forEach((i) => i.oninput = gSave);
+  if ($("g-reason")) $("g-reason").oninput = gSave;
+  // TOP3 표
+  const t3 = () => clone(repSec(r, k).top3 || []);
+  let tt;
+  c.querySelectorAll("[data-t3]").forEach((el) => {
+    const go = () => {
+      const [i, f] = el.dataset.t3.split("."); const rows = t3(); rows[+i] = { ...rows[+i], [f]: el.value };
+      repSec(r, k).top3 = rows; r.sections[k] = { ...repSec(r, k), top3: rows };
+      clearTimeout(tt); tt = setTimeout(() => saveSec(r, k, { top3: rows }).then(() => { $("rp-saved") && ($("rp-saved").textContent = "✓ 저장됨"); }), 600);
+    };
+    el.oninput = go; el.onchange = go;
+  });
+  const t3add = $("t3-add"); if (t3add) t3add.onclick = () => saveSec(r, k, { top3: [...t3(), {}], text: ta.value }).then(render);
+  c.querySelectorAll("[data-t3rm]").forEach((b) => b.onclick = () => { const rows = t3(); rows.splice(+b.dataset.t3rm, 1); saveSec(r, k, { top3: rows, text: ta.value }).then(render); });
+  c.querySelectorAll("[data-t3up]").forEach((b) => b.onclick = () => { const rows = t3(), i = +b.dataset.t3up; [rows[i - 1], rows[i]] = [rows[i], rows[i - 1]]; saveSec(r, k, { top3: rows, text: ta.value }).then(render); });
   let tm;
   ta.oninput = () => {
     $("rp-saved").textContent = "저장 중…";
@@ -2699,6 +2774,8 @@ function openTocEditor(r) {
           <span class="te-num">└</span>
           <input class="inp te-in" data-sl="${ci}.${si}" value="${esc(sl.name)}">
           <label class="chk small" title="PPT에서 직접 채울 자리 (점선 틀)"><input type="checkbox" data-blank="${ci}.${si}" ${sl.blank ? "checked" : ""}> 빈 자리</label>
+          <label class="chk small" title="A/B/C 등급·핵심 키워드 칸"><input type="checkbox" data-gr="${ci}.${si}" ${flagsOf(sl).grade ? "checked" : ""}> 등급</label>
+          <select class="mini" data-auto="${ci}.${si}" title="자동으로 만들 표">${Object.entries(AUTO_NAMES).map(([v, n]) => `<option value="${v}" ${flagsOf(sl).auto === v ? "selected" : ""}>${v ? n : "자동 표 없음"}</option>`).join("")}</select>
           ${has(sl.id) ? `<span class="chip">자료 있음</span>` : ""}
           <button class="btn btn-small" data-sup="${ci}.${si}">↑</button><button class="btn btn-small" data-sdn="${ci}.${si}">↓</button>
           <button class="btn btn-small danger" data-sdel="${ci}.${si}">🗑</button>
@@ -2711,6 +2788,8 @@ function openTocEditor(r) {
     ed.querySelectorAll("[data-sl]").forEach((i) => i.oninput = () => { const [a, b] = P2(i.dataset.sl); draft[a].slides[b].name = i.value; });
     ed.querySelectorAll("[data-num]").forEach((i) => i.onchange = () => { draft[+i.dataset.num].num = i.checked; draw(); });
     ed.querySelectorAll("[data-blank]").forEach((i) => i.onchange = () => { const [a, b] = P2(i.dataset.blank); draft[a].slides[b].blank = i.checked; });
+    ed.querySelectorAll("[data-gr]").forEach((i) => i.onchange = () => { const [a, b] = P2(i.dataset.gr); draft[a].slides[b].grade = i.checked; });
+    ed.querySelectorAll("[data-auto]").forEach((i) => i.onchange = () => { const [a, b] = P2(i.dataset.auto); draft[a].slides[b].auto = i.value; });
     const swap = (arr, i, j) => { if (j < 0 || j >= arr.length) return; [arr[i], arr[j]] = [arr[j], arr[i]]; };
     ed.querySelectorAll("[data-cup]").forEach((b) => b.onclick = () => { swap(draft, +b.dataset.cup, +b.dataset.cup - 1); draw(); });
     ed.querySelectorAll("[data-cdn]").forEach((b) => b.onclick = () => { swap(draft, +b.dataset.cdn, +b.dataset.cdn + 1); draw(); });
@@ -2812,7 +2891,7 @@ function buildPPT(r, P) {
   const [yy, mm] = (r.ym || B.todayKST().slice(0, 7)).split("-");
   // 내보낼 슬라이드 고르기: 자료·글이 있거나 ⬜ 빈 자리
   const toc = tocOf(r);
-  const plan = toc.map((ch) => ({ ch, slides: ch.slides.filter((sl) => { const s = repSec(r, sl.id); return sl.blank || s.items.length || s.text.trim(); }) })).filter((x) => x.slides.length);
+  const plan = toc.map((ch) => ({ ch, slides: ch.slides.filter((sl) => { const s = repSec(r, sl.id); return sl.blank || s.items.length || s.text.trim() || hasGrade(s) || autoHas(r, sl); }) })).filter((x) => x.slides.length);
   let n = 0; const num = {}; plan.forEach(({ ch }) => { num[ch.id] = ch.num ? ++n : null; });
   const chName = (ch) => (num[ch.id] ? `${num[ch.id]}. ` : "") + ch.name;
   const barTitle = (ch, sl) => (ch.slides.length === 1 && ch.name.replace(/\s*정리$/, "") === sl.name.replace(/\s*정리$/, "")) ? chName(ch) : `${chName(ch)}  │  ${sl.name}`;
@@ -2860,6 +2939,46 @@ function buildPPT(r, P) {
     tc.addText(runs, { x: 0.8 + ci * 6.1, y: 0.95, w: 5.8, h: 6.0, valign: "top", margin: 0 });
   });
 
+  // 등급 머리: [등급 A] #키워드 #키워드 #키워드 / 근거
+  function gradeHead(sl, s) {
+    if (s.grade) {
+      sl.addShape(P.ShapeType.roundRect, { x: 0.5, y: 0.75, w: 1.25, h: 0.55, rectRadius: 0.08, fill: { color: GRADE_FILL[s.grade] }, line: { color: "000000", width: 1 } });
+      sl.addText(`등급 ${s.grade}`, { x: 0.5, y: 0.75, w: 1.25, h: 0.55, align: "center", valign: "middle", fontSize: 18, fontFace: FONTB, color: "000000", margin: 0 });
+    }
+    const x = s.grade ? 1.95 : 0.5;
+    const kws = (s.kw || []).filter((v) => v && v.trim());
+    if (kws.length) sl.addText(kws.map((v) => `#${v.trim()}`).join("   "), { x, y: 0.72, w: W - x - 0.5, h: 0.36, fontSize: 16, fontFace: FONTB, color: NAVY, margin: 0, valign: "middle" });
+    if ((s.reason || "").trim()) sl.addText(markRuns(s.reason.trim(), { fontSize: 12, fontFace: FONT, color: "404040" }), { x, y: kws.length ? 1.08 : 0.75, w: W - x - 0.5, h: 0.32, margin: 0, valign: "middle" });
+    return 1.55;
+  }
+  const cell = (t, o = {}) => ({ text: String(t ?? ""), options: { align: "center", valign: "middle", ...o } });
+  function autoTable(sl, slDef, s, y0) {
+    const a = flagsOf(slDef).auto;
+    let rows = [], colW;
+    if (a === "grades") {
+      rows = [[cell("구분", { bold: true, color: "FFFFFF", fill: { color: "000000" } }), cell("등급", { bold: true, color: "FFFFFF", fill: { color: "000000" } }),
+        cell("핵심 키워드", { bold: true, color: "FFFFFF", fill: { color: "000000" } }), cell("근거", { bold: true, color: "FFFFFF", fill: { color: "000000" } })],
+        ...gradeRows(r).map(({ sl: g, s: gs }) => [cell(g.name, { fontFace: FONTB }), cell(gs.grade || "-", { bold: true, fontSize: 16, fill: { color: GRADE_FILL[gs.grade] || "FFFFFF" } }),
+          cell((gs.kw || []).filter((v) => v && v.trim()).map((v) => "#" + v.trim()).join("  ")), cell(stripMarks(gs.reason || ""), { align: "left" })])];
+      colW = [1.9, 1.1, 4.0, W - 1 - 7.0];
+    } else if (a === "top3") {
+      const H = { bold: true, fill: { color: "FFF2CC" }, color: "000000" };
+      rows = [[cell("우선순위", H), ...T3_COLS.map(([, n]) => cell(n, H))],
+        ...(s.top3 || []).filter((t) => (t.name || "").trim()).map((t, i) => [cell(i + 1, { bold: true, fontSize: 16, fill: { color: "FFFF00" } }),
+          ...T3_COLS.map(([k]) => cell(t[k] || "", k === "note" || k === "risk" ? { align: "left" } : k === "name" ? { fontFace: FONTB } : {}))])];
+      colW = [0.9, 1.7, 0.75, 1.35, 0.75, 0.75, 0.75, 0.85, 1.6, W - 1 - 9.4];
+    } else if (a === "priority") {
+      const H = { bold: true, fill: { color: "FFF2CC" }, color: "000000" };
+      rows = [[cell("구분", H), cell("순위", H), cell("단지", H), cell("매매/전세", H), cell("한줄 판단", H)],
+        ...top3All(r).map((t) => [cell(t.from), cell(t.prio, { bold: true, fill: { color: "FFFF00" } }), cell(t.name + (t.size ? ` (${t.size})` : ""), { fontFace: FONTB }), cell(t.price || ""), cell(t.note || "", { align: "left" })])];
+      colW = [1.8, 0.8, 2.6, 2.0, W - 1 - 7.2];
+    }
+    if (rows.length < 2) return y0;
+    const rh = 0.42;
+    sl.addTable(rows, { x: 0.5, y: y0, w: W - 1, colW, rowH: rh, fontSize: 12, fontFace: FONT, color: INK, border: { type: "solid", pt: 0.75, color: "7F7F7F" }, autoPage: false });
+    return y0 + rh * rows.length + 0.3;
+  }
+
   plan.forEach(({ ch, slides }) => slides.forEach((slDef) => {
     const s = repSec(r, slDef.id);
     const title = barTitle(ch, slDef);
@@ -2870,22 +2989,27 @@ function buildPPT(r, P) {
     const txt = s.text.trim();
     const chunk = (arr, k) => arr.length ? Array.from({ length: Math.ceil(arr.length / k) }, (_, i) => arr.slice(i * k, i * k + k)) : [[]];
     // 글 + 담은 자료 (글 왼쪽, 자료 오른쪽)
-    if (txt || others.length || slDef.blank || (!charts.length && !tables.length)) chunk(others, 7).forEach((part, pi) => {
+    const fl = flagsOf(slDef), gHas = fl.grade && hasGrade(s), aHas = autoHas(r, slDef);
+    if (txt || others.length || slDef.blank || gHas || aHas || (!charts.length && !tables.length)) chunk(others, 7).forEach((part, pi) => {
       const sl = P.addSlide();
       bar(sl, title + (pi ? " (계속)" : ""));
       const showTxt = pi === 0 && txt;
+      let y0 = 0.85;
+      if (pi === 0 && gHas) y0 = gradeHead(sl, s);
+      if (pi === 0 && aHas) y0 = autoTable(sl, slDef, s, y0);
       if (slDef.blank && pi === 0) {
         sl.addShape(P.ShapeType.rect, { x: 0.5, y: 0.9, w: W - 1, h: 6.0, fill: { color: "FFFFFF" }, line: { color: "A6A6A6", width: 1.25, dashType: "dash" } });
         sl.addText("이 자리는 PPT에서 직접 채워 주세요", { x: 0.5, y: 0.9, w: W - 1, h: 6.0, align: "center", valign: "middle", fontSize: 18, color: "A6A6A6", fontFace: FONT });
         if (showTxt) sl.addText(textRuns(txt, 13), { x: 0.8, y: 1.1, w: W - 1.6, h: 1.6, valign: "top", paraSpaceAfter: 4 });
       } else {
-        if (showTxt) sl.addText(textRuns(txt, 15), { x: 0.5, y: 0.85, w: part.length ? 6.6 : W - 1, h: 6.1, valign: "top", paraSpaceAfter: 6 });
+        const hh = Math.max(0.8, 6.95 - y0);
+        if (showTxt) sl.addText(textRuns(txt, aHas ? 13 : 15), { x: 0.5, y: y0, w: part.length ? 6.6 : W - 1, h: hh, valign: "top", paraSpaceAfter: 6 });
         if (part.length) {
           const x0 = showTxt ? 7.35 : 0.5, w0 = showTxt ? W - 7.85 : W - 1;
-          const bh = Math.min(6.1, 0.35 + part.length * (showTxt ? 0.8 : 0.55));
-          sl.addShape(P.ShapeType.rect, { x: x0, y: 0.85, w: w0, h: bh, fill: { color: "F2F2F2" }, line: { color: "F2F2F2" } });
+          const bh = Math.min(hh, 0.35 + part.length * (showTxt ? 0.8 : 0.55));
+          sl.addShape(P.ShapeType.rect, { x: x0, y: y0, w: w0, h: bh, fill: { color: "F2F2F2" }, line: { color: "F2F2F2" } });
           sl.addText(part.map((it) => ({ text: (it.ref ? "[참고] " : "") + stripMarks(itemText(it)).slice(0, 170), options: { bullet: { code: "25AA" }, breakLine: true, color: it.ref ? MUTE : INK } })),
-            { x: x0 + 0.15, y: 0.95, w: w0 - 0.3, h: bh - 0.2, fontSize: 12, fontFace: FONT, valign: "top", paraSpaceAfter: 6 });
+            { x: x0 + 0.15, y: y0 + 0.1, w: w0 - 0.3, h: bh - 0.2, fontSize: 12, fontFace: FONT, valign: "top", paraSpaceAfter: 6 });
         }
       }
       foot(sl, srcs);

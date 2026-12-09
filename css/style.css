@@ -406,3 +406,23 @@ select.mini { padding: 4px 6px; font-size: 12px; }
   .rp-toc { max-height: none; flex-direction: column; }
   .toc-ch { width: 100%; }
 }
+
+/* 8단계: 등급·키워드·자동 표 */
+.gbox, .abox { border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 8px 0; display: flex; flex-direction: column; gap: 8px; background: #0f241e; }
+.lbl0 { font-size: 12.5px; font-weight: 700; color: var(--gold); min-width: 64px; }
+.gbtn { width: 38px; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font-weight: 800; font-size: 15px; cursor: pointer; }
+.gbtn.on.gA { background: #ffff00; color: #111; border-color: #ffff00; }
+.gbtn.on.gB { background: #ddebf7; color: #111; border-color: #ddebf7; }
+.gbtn.on.gC { background: #9aa5a1; color: #111; border-color: #9aa5a1; }
+.gbox .kw { width: 120px; flex: 0 1 120px; padding: 6px 8px; }
+#g-reason { flex: 1; padding: 6px 8px; }
+.gchip { display: inline-block; min-width: 24px; text-align: center; border-radius: 6px; padding: 1px 6px; color: #111; }
+.gchip.gA { background: #ffff00; } .gchip.gB { background: #ddebf7; } .gchip.gC { background: #c4ccc9; }
+.xt td.prio { background: #ffff00; color: #111; font-weight: 800; text-align: center; }
+.t3 .t3in { padding: 4px 6px; min-width: 60px; font-size: 13px; }
+.t3 .t3-name { min-width: 110px; } .t3 .t3-note, .t3 .t3-risk { min-width: 130px; }
+.t3 td { padding: 3px 4px; }
+.nowrap { white-space: nowrap; }
+.rp.wide { grid-template-columns: 170px minmax(0, 0.7fr) minmax(0, 1.5fr); }
+.xt td.prio { background: #ffff00 !important; color: #111 !important; }
+@media (max-width: 760px) { .rp.wide { grid-template-columns: 1fr; } }
