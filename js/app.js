@@ -2385,13 +2385,23 @@ function slidePath(r, id) {
 }
 // 8단계: 등급·핵심 키워드·자동 표
 const GRADE_IDS = new Set(["pop", "job", "traffic", "hojae_tr", "school", "env", "hojae_env", "supply"]);
-const AUTO_BY_ID = { loc_onepan: "grades", top3: "top3", front_top3: "top3", priority: "priority" };
-const AUTO_NAMES = { "": "없음", grades: "등급표 (한판정리)", top3: "TOP3 표", priority: "투자 우선순위 표" };
+const AUTO_BY_ID = { loc_onepan: "grades", top3: "top3", front_top3: "top3", priority: "priority",
+  market: "market", zones: "zones", sisemap: "sisemap", zone_pref: "zonepref", zone_anal: "zoneanal", jeohwan: "jeohwan" };
+const AUTO_NAMES = { "": "없음", grades: "등급표 (한판정리)", top3: "TOP3 표", priority: "투자 우선순위 표",
+  market: "시장상황 Fact·느낀 것", zones: "생활권 목록", sisemap: "시세지도 (생활권마다)", zonepref: "생활권×선호도 표", zoneanal: "단지분석 4칸 (생활권마다)", jeohwan: "저환수원 표" };
+const SPECIAL = new Set(["market", "zones", "sisemap", "zoneanal"]);   // 슬라이드 모양을 통째로 그리는 것
+const PER_ZONE = new Set(["sisemap", "zoneanal"]);                    // 생활권 수만큼 늘어나는 것
+const ZONE_FIELDS = [["pref", "선호요소"], ["leader", "생활권 대장"], ["invest", "투자생각"]];
+const LIKES = [["likeH", "상"], ["likeM", "중"], ["likeL", "하"]];
+const ANAL = [["mood", "현장 분위기"], ["locsum", "입지 정리"], ["prefer", "선호도"], ["demand", "수요"]];
+const zonesOf = (r) => (r.zones || []).filter((z) => (z.name || "").trim());
 const flagsOf = (sl) => ({ grade: sl.grade ?? GRADE_IDS.has(sl.id), auto: sl.auto ?? AUTO_BY_ID[sl.id] ?? "" });
 const GRADE_FILL = { A: "FFFF00", B: "DDEBF7", C: "D9D9D9" };
 const RATES = ["", "◎", "○", "△", "×"];
 const T3_COLS = [["name", "단지"], ["size", "평형"], ["price", "매매/전세"], ["low", "저평가"], ["liquid", "환금성"], ["profit", "수익성"], ["principal", "원금보존"], ["risk", "리스크"], ["note", "한줄 판단"]];
 const T3_RATE = new Set(["low", "liquid", "profit", "principal"]);
+const JH_COLS = [["name", "단지"], ["low", "저평가"], ["liquid", "환금성"], ["profit", "수익성"], ["principal", "원금보존"], ["note", "종합 판단"]];
+const ROWDEFS = { top3: { field: "top3", cols: T3_COLS, prio: true, max: 5, add: "+ 후보 추가" }, jeohwan: { field: "jh", cols: JH_COLS, prio: false, max: 12, add: "+ 단지 추가" } };
 const hasGrade = (s) => !!(s.grade || (s.kw || []).some((x) => x && x.trim()) || (s.reason || "").trim());
 function gradeRows(r) {
   return allSlides(tocOf(r)).filter((sl) => flagsOf(sl).grade).map((sl) => ({ sl, s: repSec(r, sl.id) })).filter((x) => hasGrade(x.s));
@@ -2406,9 +2416,12 @@ function autoHas(r, sl) {
   if (a === "grades") return gradeRows(r).length > 0;
   if (a === "top3") return (repSec(r, sl.id).top3 || []).some((t) => (t.name || "").trim());
   if (a === "priority") return top3All(r).length > 0;
+  if (a === "jeohwan") return (repSec(r, sl.id).jh || []).some((t) => (t.name || "").trim());
+  if (a === "market") { const s = repSec(r, sl.id); return !!((s.fact || "").trim() || (s.feel || "").trim()); }
+  if (["zones", "sisemap", "zonepref", "zoneanal"].includes(a)) return zonesOf(r).length > 0;
   return false;
 }
-const slideState = (r, sl) => { const s = repSec(r, sl.id); return s.done ? "✅" : (s.text.trim() || s.grade || (s.top3 || []).length) ? "✍" : s.items.length ? "🧺" : sl.blank ? "⬜" : "☐"; };
+const slideState = (r, sl) => { const s = repSec(r, sl.id); return s.done ? "✅" : (s.text.trim() || s.grade || (s.top3 || []).length || (s.jh || []).length || (s.fact || "").trim() || (s.feel || "").trim() || (flagsOf(sl).auto && !["grades", "priority"].includes(flagsOf(sl).auto) && autoHas(r, sl))) ? "✍" : s.items.length ? "🧺" : sl.blank ? "⬜" : "☐"; };
 const gradeChip = (g) => g ? `<b class="gchip g${g}">${g}</b>` : `<span class="muted">-</span>`;
 function gradesHTML(r) {
   const rows = gradeRows(r);
@@ -2422,14 +2435,41 @@ function priorityHTML(r) {
   return `<div class="xwrap"><table class="xt"><thead><tr><th>구분</th><th>순위</th><th>단지</th><th>매매/전세</th><th>한줄 판단</th></tr></thead><tbody>${all.map((t) =>
     `<tr><td>${esc(t.from)}</td><td class="prio">${t.prio}</td><td>${esc(t.name)}${t.size ? ` (${esc(t.size)})` : ""}</td><td>${esc(t.price || "")}</td><td>${esc(t.note || "")}</td></tr>`).join("")}</tbody></table></div>`;
 }
-function top3EditHTML(s) {
-  const rows = s.top3 || [];
-  return `<div class="xwrap"><table class="xt t3"><thead><tr><th>순위</th>${T3_COLS.map(([, n]) => `<th>${n}</th>`).join("")}<th></th></tr></thead><tbody>${rows.map((t, i) => `<tr>
-    <td class="prio">${i + 1}</td>${T3_COLS.map(([k]) => T3_RATE.has(k)
+function rowsEditHTML(s, def) {
+  const rows = s[def.field] || [];
+  return `<div class="xwrap"><table class="xt t3"><thead><tr>${def.prio ? "<th>순위</th>" : ""}${def.cols.map(([, n]) => `<th>${n}</th>`).join("")}<th></th></tr></thead><tbody>${rows.map((t, i) => `<tr>
+    ${def.prio ? `<td class="prio">${i + 1}</td>` : ""}${def.cols.map(([k]) => T3_RATE.has(k)
       ? `<td><select class="mini" data-t3="${i}.${k}">${RATES.map((v) => `<option ${t[k] === v ? "selected" : ""}>${v}</option>`).join("")}</select></td>`
       : `<td><input class="inp t3in t3-${k}" data-t3="${i}.${k}" value="${esc(t[k] || "")}"></td>`).join("")}
     <td class="nowrap"><button class="btn btn-small" data-t3up="${i}" ${i ? "" : "disabled"}>↑</button><button class="btn btn-small danger" data-t3rm="${i}">✕</button></td></tr>`).join("")}</tbody></table></div>
-    ${rows.length < 5 ? `<button class="btn btn-small" id="t3-add">+ 후보 추가</button>` : ""} <span class="muted small">◎ 아주 좋음 · ○ 좋음 · △ 보통 · × 약함 · 위에 있을수록 우선순위가 높아요</span>`;
+    ${rows.length < def.max ? `<button class="btn btn-small" id="t3-add">${def.add}</button>` : ""} <span class="muted small">◎ 아주 좋음 · ○ 좋음 · △ 보통 · × 약함${def.prio ? " · 위에 있을수록 우선순위가 높아요" : ""}</span>`;
+}
+// 생활권 편집 (생활권 나누기) / 단지분석 4칸 / 미리보기
+function zonesEditHTML(r, mode) {
+  const zs = r.zones || [];
+  const card = (z, i) => mode === "edit" ? `<div class="zcard">
+      <div class="row"><b class="zprio">${i + 1}</b><input class="inp" data-z="${i}.name" placeholder="생활권 이름 (예: 은평뉴타운)" value="${esc(z.name || "")}">
+        <button class="btn btn-small" data-zup="${i}" ${i ? "" : "disabled"}>↑</button><button class="btn btn-small danger" data-zrm="${i}">🗑</button></div>
+      ${ZONE_FIELDS.map(([f, n]) => `<div class="zf"><span class="lbl0">${n}</span><textarea class="inp" rows="${f === "leader" ? 1 : 2}" data-mkable data-z="${i}.${f}">${esc(z[f] || "")}</textarea></div>`).join("")}
+      <div class="zf"><span class="lbl0">단지 선호도</span><div class="zlikes">${LIKES.map(([f, n]) => `<label><b>${n}</b><input class="inp" data-z="${i}.${f}" placeholder="단지 이름, 쉼표로" value="${esc(z[f] || "")}"></label>`).join("")}</div></div>
+    </div>` : `<div class="zcard"><div class="row"><b class="zprio">${i + 1}</b><b>${esc(z.name || "(이름 없음)")}</b></div>
+      <div class="zgrid">${ANAL.map(([f, n]) => `<div><span class="lbl0">${n}</span><textarea class="inp" rows="3" data-mkable data-z="${i}.${f}">${esc(z[f] || "")}</textarea></div>`).join("")}</div></div>`;
+  if (mode !== "edit" && !zs.length) return `<div class="muted small">먼저 <b>1. 지역개요 › 생활권 나누기</b>에서 생활권을 만들어 주세요.</div>`;
+  return zs.map(card).join("") + (mode === "edit" ? `<button class="btn btn-small" id="z-add">+ 생활권 추가</button> <span class="muted small">위에 있을수록 우선순위가 높아요 · 시세지도·단지분석 슬라이드가 생활권 수만큼 생겨요</span>` : "");
+}
+function sisemapHTML(r) {
+  const zs = zonesOf(r);
+  if (!zs.length) return `<div class="muted small">먼저 <b>생활권 나누기</b>에서 생활권을 만들어 주세요. 생활권마다 시세지도 슬라이드가 1장씩 생겨요.</div>`;
+  return `<div class="muted small">생활권마다 1장씩: 왼쪽은 시세지도 그림 자리(점선), 오른쪽은 검정 패널이에요. 내용은 <b>생활권 나누기</b>에서 고쳐요.</div>
+    <div class="sm-list">${zs.map((z, i) => `<div class="sm-prev"><div class="sm-map">🗺 ${esc(z.name)}</div><div class="sm-panel">
+      <div><i>우선순위</i> ${i + 1}</div>${ZONE_FIELDS.map(([f, n]) => z[f] ? `<div><i>${n}</i> ${markHTML(z[f])}</div>` : "").join("")}
+      ${LIKES.some(([f]) => z[f]) ? `<div><i>단지 선호도</i>${LIKES.map(([f, n]) => z[f] ? `<br>${n}: ${esc(z[f])}` : "").join("")}</div>` : ""}</div></div>`).join("")}</div>`;
+}
+function zoneprefHTML(r) {
+  const zs = zonesOf(r);
+  if (!zs.length) return `<div class="muted small">먼저 <b>생활권 나누기</b>에서 생활권과 단지 선호도(상·중·하)를 적어 주세요.</div>`;
+  return `<div class="xwrap"><table class="xt"><thead><tr><th>순위</th><th>생활권</th><th>상</th><th>중</th><th>하</th></tr></thead><tbody>${zs.map((z, i) =>
+    `<tr><td class="prio">${i + 1}</td><td>${esc(z.name)}</td>${LIKES.map(([f]) => `<td>${esc(z[f] || "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 }
 function slideOptions(r, sel) {
   const toc = tocOf(r), nums = chapNums(toc);
@@ -2652,9 +2692,15 @@ function viewReport() {
           <div class="row wrap"><span class="lbl0">핵심 키워드</span>${[0, 1, 2].map((i) => `<input class="inp kw" data-kw="${i}" maxlength="20" placeholder="키워드 ${i + 1}" value="${esc((s.kw || [])[i] || "")}">`).join("")}</div>
           <div class="row"><span class="lbl0">근거</span><input class="inp" id="g-reason" maxlength="80" placeholder="한 줄 근거 (예: 강남역 35분 · 신분당 환승)" value="${esc(s.reason || "")}"></div></div>` : ""}
         ${cur && flagsOf(cur).auto === "grades" ? `<div class="abox"><div class="lbl0">📋 자동 등급표 <span class="muted small">— 각 슬라이드의 등급이 모여요</span></div>${gradesHTML(r)}</div>` : ""}
-        ${cur && flagsOf(cur).auto === "top3" ? `<div class="abox"><div class="lbl0">🏆 TOP3 표</div>${top3EditHTML(s)}</div>` : ""}
+        ${cur && ROWDEFS[flagsOf(cur).auto] ? `<div class="abox"><div class="lbl0">${flagsOf(cur).auto === "top3" ? "🏆 TOP3 표" : "🔎 저환수원 (저평가·환금성·수익성·원금보존)"}</div>${rowsEditHTML(s, ROWDEFS[flagsOf(cur).auto])}</div>` : ""}
+        ${cur && flagsOf(cur).auto === "market" ? `<div class="abox"><div class="lbl0">👀 본 것 (Fact &amp; Summary)</div><textarea class="inp" id="mk-fact" rows="6" data-mkable placeholder="· 서울 1~10월 누적: 강남 -1.6%, 외곽 +10% 이상\n· 거래량, 전세가 흐름…">${esc(s.fact || "")}</textarea>
+          <div class="lbl0">💡 느낀 것</div><textarea class="inp" id="mk-feel" rows="4" data-mkable placeholder="그래서 지금 시장을 어떻게 보는지">${esc(s.feel || "")}</textarea></div>` : ""}
+        ${cur && flagsOf(cur).auto === "zones" ? `<div class="abox"><div class="lbl0">🧭 생활권 (우선순위 순)</div>${zonesEditHTML(r, "edit")}</div>` : ""}
+        ${cur && flagsOf(cur).auto === "zoneanal" ? `<div class="abox"><div class="lbl0">🏘 생활권별 단지분석 4칸</div>${zonesEditHTML(r, "anal")}</div>` : ""}
+        ${cur && flagsOf(cur).auto === "sisemap" ? `<div class="abox"><div class="lbl0">🗺 시세지도 미리보기</div>${sisemapHTML(r)}</div>` : ""}
+        ${cur && flagsOf(cur).auto === "zonepref" ? `<div class="abox"><div class="lbl0">📊 생활권 × 단지 선호도</div>${zoneprefHTML(r)}</div>` : ""}
         ${cur && flagsOf(cur).auto === "priority" ? `<div class="abox"><div class="lbl0">🥇 투자 우선순위 <span class="muted small">— TOP3 표에서 자동으로 모여요</span></div>${priorityHTML(r)}</div>` : ""}
-        <textarea id="rp-text" class="inp" rows="${cur && (flagsOf(cur).grade || flagsOf(cur).auto) ? 8 : 14}" placeholder="${cur && cur.concl ? "결론: 이 지역을 어떻게 보는지, 투자 판단과 리스크를 적어 주세요" : "담은 자료를 보며 이 슬라이드 내용을 정리해 주세요\n· 로 시작하면 PPT에서 글머리표가 붙어요"}">${esc(s.text)}</textarea>
+        <textarea id="rp-text" data-mkable class="inp" rows="${cur && (flagsOf(cur).grade || flagsOf(cur).auto) ? 8 : 14}" placeholder="${cur && cur.concl ? "결론: 이 지역을 어떻게 보는지, 투자 판단과 리스크를 적어 주세요" : "담은 자료를 보며 이 슬라이드 내용을 정리해 주세요\n· 로 시작하면 PPT에서 글머리표가 붙어요"}">${esc(s.text)}</textarea>
         <div class="mk-prev ${/==|!!/.test(s.text) ? "" : "hidden"}" id="rp-prev">${markHTML(s.text)}</div>
         <div class="row wrap"><label class="chk"><input type="checkbox" id="rp-done" ${s.done ? "checked" : ""}> ✅ 작성 완료</label>
           <span class="muted small" id="rp-saved"></span>
@@ -2672,7 +2718,7 @@ function bindReport() {
   const c = $("content");
   const nb = $("rp-new"); if (nb) nb.onclick = () => openNewReport();
   if (!$("rp-sel") || !$("rp-text")) return;
-  const r = activeRep(), k = S.rpSec;
+  const r = activeRep(), k = S.rpSec, cur = slideById(r, k);
   $("rp-sel").onchange = (e) => { setActive(e.target.value); render(); };
   c.querySelectorAll("[data-sec]").forEach((b) => b.onclick = () => { S.rpSec = b.dataset.sec; render(); });
   $("rp-edit").onclick = () => {
@@ -2697,20 +2743,38 @@ function bindReport() {
     .then(() => { $("rp-saved") && ($("rp-saved").textContent = "✓ 저장됨"); }), 600); };
   c.querySelectorAll("[data-kw]").forEach((i) => i.oninput = gSave);
   if ($("g-reason")) $("g-reason").oninput = gSave;
-  // TOP3 표
-  const t3 = () => clone(repSec(r, k).top3 || []);
+  // TOP3·저환수원 표
+  const rdef = cur && ROWDEFS[flagsOf(cur).auto], rf = rdef ? rdef.field : "top3";
+  const t3 = () => clone(repSec(r, k)[rf] || []);
   let tt;
   c.querySelectorAll("[data-t3]").forEach((el) => {
     const go = () => {
       const [i, f] = el.dataset.t3.split("."); const rows = t3(); rows[+i] = { ...rows[+i], [f]: el.value };
-      repSec(r, k).top3 = rows; r.sections[k] = { ...repSec(r, k), top3: rows };
-      clearTimeout(tt); tt = setTimeout(() => saveSec(r, k, { top3: rows }).then(() => { $("rp-saved") && ($("rp-saved").textContent = "✓ 저장됨"); }), 600);
+      r.sections = { ...(r.sections || {}), [k]: { ...repSec(r, k), [rf]: rows } };
+      clearTimeout(tt); tt = setTimeout(() => saveSec(r, k, { [rf]: rows }).then(() => { $("rp-saved") && ($("rp-saved").textContent = "✓ 저장됨"); }), 600);
     };
     el.oninput = go; el.onchange = go;
   });
-  const t3add = $("t3-add"); if (t3add) t3add.onclick = () => saveSec(r, k, { top3: [...t3(), {}], text: ta.value }).then(render);
-  c.querySelectorAll("[data-t3rm]").forEach((b) => b.onclick = () => { const rows = t3(); rows.splice(+b.dataset.t3rm, 1); saveSec(r, k, { top3: rows, text: ta.value }).then(render); });
-  c.querySelectorAll("[data-t3up]").forEach((b) => b.onclick = () => { const rows = t3(), i = +b.dataset.t3up; [rows[i - 1], rows[i]] = [rows[i], rows[i - 1]]; saveSec(r, k, { top3: rows, text: ta.value }).then(render); });
+  const t3add = $("t3-add"); if (t3add) t3add.onclick = () => saveSec(r, k, { [rf]: [...t3(), {}], text: ta.value }).then(render);
+  c.querySelectorAll("[data-t3rm]").forEach((b) => b.onclick = () => { const rows = t3(); rows.splice(+b.dataset.t3rm, 1); saveSec(r, k, { [rf]: rows, text: ta.value }).then(render); });
+  c.querySelectorAll("[data-t3up]").forEach((b) => b.onclick = () => { const rows = t3(), i = +b.dataset.t3up; [rows[i - 1], rows[i]] = [rows[i], rows[i - 1]]; saveSec(r, k, { [rf]: rows, text: ta.value }).then(render); });
+  // 시장상황 Fact·느낀 것
+  let ft;
+  ["mk-fact", "mk-feel"].forEach((id) => { if ($(id)) $(id).oninput = () => { clearTimeout(ft); ft = setTimeout(() => saveSec(r, k, { fact: $("mk-fact").value, feel: $("mk-feel").value })
+    .then(() => { $("rp-saved") && ($("rp-saved").textContent = "✓ 저장됨"); }), 600); }; });
+  // 생활권 (보고서 전체에 하나)
+  const zs = () => clone(r.zones || []);
+  const zSave = (zones, re) => F.updateDoc(F.doc(db, "imbo_reports", r.id), { zones, updatedAt: Date.now() }).then(() => { r.zones = zones; re ? render() : ($("rp-saved") && ($("rp-saved").textContent = "✓ 저장됨")); });
+  let zt;
+  c.querySelectorAll("[data-z]").forEach((el) => el.oninput = () => {
+    const [i, f] = el.dataset.z.split("."); const zones = zs(); zones[+i] = { ...zones[+i], [f]: el.value }; r.zones = zones;
+    clearTimeout(zt); zt = setTimeout(() => zSave(zones, false), 600);
+  });
+  const zadd = $("z-add"); if (zadd) zadd.onclick = () => zSave([...zs(), { id: newId("z"), name: "" }], true);
+  c.querySelectorAll("[data-zrm]").forEach((b) => b.onclick = () => { const zones = zs(), z = zones[+b.dataset.zrm];
+    if ((z.name || "").trim() && !confirm(`"${z.name}" 생활권을 지울까요? 시세지도·단지분석 내용도 함께 지워져요.`)) return;
+    zones.splice(+b.dataset.zrm, 1); zSave(zones, true); });
+  c.querySelectorAll("[data-zup]").forEach((b) => b.onclick = () => { const zones = zs(), i = +b.dataset.zup; [zones[i - 1], zones[i]] = [zones[i], zones[i - 1]]; zSave(zones, true); });
   let tm;
   ta.oninput = () => {
     $("rp-saved").textContent = "저장 중…";
@@ -2719,7 +2783,10 @@ function bindReport() {
     tm = setTimeout(async () => { try { await saveSec(r, k, { text: ta.value }); $("rp-saved").textContent = "✓ 저장됨"; } catch (e) { $("rp-saved").textContent = "저장 실패: " + e.code; } }, 700);
   };
   ta.onblur = () => { clearTimeout(tm); if (ta.value !== repSec(r, k).text) saveSec(r, k, { text: ta.value }).then(() => { $("rp-saved") && ($("rp-saved").textContent = "✓ 저장됨"); }); };
+  let lastTA = ta;
+  c.querySelectorAll("textarea[data-mkable]").forEach((t) => t.addEventListener("focus", () => { lastTA = t; }));
   const wrap = (mk) => {
+    const ta = lastTA;
     const a = ta.selectionStart, b = ta.selectionEnd;
     if (a === b) return toast("먼저 꾸밀 글자를 마우스로 골라 주세요", true);
     const sel = ta.value.slice(a, b);
@@ -2967,6 +3034,16 @@ function buildPPT(r, P) {
         ...(s.top3 || []).filter((t) => (t.name || "").trim()).map((t, i) => [cell(i + 1, { bold: true, fontSize: 16, fill: { color: "FFFF00" } }),
           ...T3_COLS.map(([k]) => cell(t[k] || "", k === "note" || k === "risk" ? { align: "left" } : k === "name" ? { fontFace: FONTB } : {}))])];
       colW = [0.9, 1.7, 0.75, 1.35, 0.75, 0.75, 0.75, 0.85, 1.6, W - 1 - 9.4];
+    } else if (a === "jeohwan") {
+      const H = { bold: true, fill: { color: "FFF2CC" }, color: "000000" };
+      rows = [JH_COLS.map(([, n]) => cell(n, H)), ...(s.jh || []).filter((t) => (t.name || "").trim()).map((t) => JH_COLS.map(([k]) =>
+        cell(t[k] || "", k === "note" ? { align: "left" } : k === "name" ? { fontFace: FONTB } : T3_RATE.has(k) ? { fontSize: 14 } : {})))];
+      colW = [2.4, 1.1, 1.1, 1.1, 1.1, W - 1 - 6.8];
+    } else if (a === "zonepref") {
+      const H = { bold: true, color: "FFFFFF", fill: { color: "000000" } };
+      rows = [[cell("우선순위", H), cell("생활권", H), cell("상", H), cell("중", H), cell("하", H)],
+        ...zonesOf(r).map((z, i) => [cell(i + 1, { bold: true, fill: { color: "FFFF00" } }), cell(z.name, { fontFace: FONTB }), ...LIKES.map(([f]) => cell(z[f] || ""))])];
+      colW = [1.0, 2.0, (W - 4) / 3, (W - 4) / 3, (W - 4) / 3];
     } else if (a === "priority") {
       const H = { bold: true, fill: { color: "FFF2CC" }, color: "000000" };
       rows = [[cell("구분", H), cell("순위", H), cell("단지", H), cell("매매/전세", H), cell("한줄 판단", H)],
@@ -2979,6 +3056,60 @@ function buildPPT(r, P) {
     return y0 + rh * rows.length + 0.3;
   }
 
+  const dashed = (sl, x, y, w, h, msg) => {
+    sl.addShape(P.ShapeType.rect, { x, y, w, h, fill: { color: "FFFFFF" }, line: { color: "A6A6A6", width: 1.25, dashType: "dash" } });
+    sl.addText(msg, { x, y, w, h, align: "center", valign: "middle", fontSize: 16, color: "A6A6A6", fontFace: FONT });
+  };
+  // 슬라이드 통째로 그리는 자동 양식 (시장상황 · 생활권 · 시세지도 · 단지분석)
+  function special(a, slDef, s, title) {
+    const zs = zonesOf(r);
+    if (a === "market") {
+      const sl = P.addSlide(); bar(sl, `${yy.slice(2)}년 ${+mm}월 ${slDef.ch.name.includes("시장") ? slDef.ch.name : "시장상황 정리"}`);
+      const box = (y, h, head, body) => {
+        sl.addShape(P.ShapeType.rect, { x: 0.5, y, w: W - 1, h, fill: { color: "FFFFFF" }, line: { color: NAVY, width: 1.25 } });
+        sl.addText(head, { x: 0.7, y: y + 0.08, w: W - 1.4, h: 0.42, fontSize: 16, fontFace: FONTB, color: NAVY, margin: 0 });
+        sl.addText(textRuns(body || " ", 12), { x: 0.7, y: y + 0.55, w: W - 1.4, h: h - 0.65, valign: "top", paraSpaceAfter: 4 });
+      };
+      box(0.8, 3.6, "👀 본 것 (Fact & Summary)", s.fact);
+      box(4.55, 2.4, "💡 느낀 것", s.feel);
+      foot(sl, s.items.map(itemSrc));
+      return;
+    }
+    if (a === "zones") {
+      const sl = P.addSlide(); bar(sl, title);
+      dashed(sl, 0.5, 0.85, 6.6, 6.1, "생활권 지도를 붙여 주세요");
+      const H = { bold: true, color: "FFFFFF", fill: { color: "000000" } };
+      sl.addTable([[cell("순위", H), cell("생활권", H), cell("생활권 대장", H)],
+        ...zs.map((z, i) => [cell(i + 1, { bold: true, fill: { color: "FFFF00" } }), cell(z.name, { fontFace: FONTB }), cell(z.leader || "")])],
+        { x: 7.35, y: 0.85, w: W - 7.85, colW: [0.7, 2.0, W - 7.85 - 2.7], rowH: 0.42, fontSize: 12, fontFace: FONT, color: INK, border: { type: "solid", pt: 0.75, color: "7F7F7F" }, autoPage: false });
+      return;
+    }
+    if (a === "sisemap") zs.forEach((z, i) => {
+      const sl = P.addSlide(); bar(sl, `${title}  —  ${z.name}`);
+      dashed(sl, 0.5, 0.85, 7.9, 6.1, `${z.name} 시세지도를 붙여 주세요`);
+      const px = 8.6, pw = W - px - 0.5;
+      sl.addShape(P.ShapeType.rect, { x: px, y: 0.85, w: pw, h: 6.1, fill: { color: "000000" }, line: { color: "000000" } });
+      const runs = [];
+      const head = (t) => runs.push({ text: t, options: { fontSize: 13, fontFace: FONTB, color: "FFFF00", breakLine: true, paraSpaceBefore: 6 } });
+      const body = (t) => String(t).trim().split("\n").forEach((ln) => { const rr = markRuns(ln || " ", { fontSize: 11.5, fontFace: FONT, color: "FFFFFF" }); rr[rr.length - 1].options.breakLine = true; runs.push(...rr); });
+      head(`우선순위 ${i + 1}`);
+      ZONE_FIELDS.forEach(([f, n]) => { if ((z[f] || "").trim()) { head(n); body(z[f]); } });
+      if (LIKES.some(([f]) => z[f])) { head("단지 선호도"); LIKES.forEach(([f, n]) => { if (z[f]) body(`${n}: ${z[f]}`); }); }
+      sl.addText(runs, { x: px + 0.15, y: 0.95, w: pw - 0.3, h: 5.9, valign: "top", margin: 0 });
+    });
+    if (a === "zoneanal") zs.forEach((z) => {
+      const sl = P.addSlide(); bar(sl, `${title}  —  ${z.name}`);
+      const bw = (W - 1.2) / 2, bh = 2.95;
+      ANAL.forEach(([f, n], j) => {
+        const x = 0.5 + (j % 2) * (bw + 0.2), y = 0.85 + Math.floor(j / 2) * (bh + 0.2);
+        sl.addShape(P.ShapeType.rect, { x, y, w: bw, h: bh, fill: { color: "FFFFFF" }, line: { color: "7F7F7F", width: 1 } });
+        sl.addShape(P.ShapeType.rect, { x, y, w: bw, h: 0.42, fill: { color: NAVY }, line: { color: NAVY } });
+        sl.addText(n, { x: x + 0.15, y, w: bw - 0.3, h: 0.42, fontSize: 14, fontFace: FONTB, color: "FFFFFF", valign: "middle", margin: 0 });
+        sl.addText(textRuns(z[f] || " ", 12), { x: x + 0.15, y: y + 0.5, w: bw - 0.3, h: bh - 0.6, valign: "top", paraSpaceAfter: 4 });
+      });
+    });
+  }
+
   plan.forEach(({ ch, slides }) => slides.forEach((slDef) => {
     const s = repSec(r, slDef.id);
     const title = barTitle(ch, slDef);
@@ -2989,8 +3120,11 @@ function buildPPT(r, P) {
     const txt = s.text.trim();
     const chunk = (arr, k) => arr.length ? Array.from({ length: Math.ceil(arr.length / k) }, (_, i) => arr.slice(i * k, i * k + k)) : [[]];
     // 글 + 담은 자료 (글 왼쪽, 자료 오른쪽)
-    const fl = flagsOf(slDef), gHas = fl.grade && hasGrade(s), aHas = autoHas(r, slDef);
-    if (txt || others.length || slDef.blank || gHas || aHas || (!charts.length && !tables.length)) chunk(others, 7).forEach((part, pi) => {
+    const fl = flagsOf(slDef), gHas = fl.grade && hasGrade(s);
+    let aHas = autoHas(r, slDef);
+    let skipMain = false;
+    if (aHas && SPECIAL.has(fl.auto)) { special(fl.auto, { ...slDef, ch }, s, title); aHas = false; skipMain = !txt && !others.length && !gHas; }
+    if (!skipMain && (txt || others.length || slDef.blank || gHas || aHas || (!charts.length && !tables.length))) chunk(others, 7).forEach((part, pi) => {
       const sl = P.addSlide();
       bar(sl, title + (pi ? " (계속)" : ""));
       const showTxt = pi === 0 && txt;

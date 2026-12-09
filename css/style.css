@@ -426,3 +426,25 @@ select.mini { padding: 4px 6px; font-size: 12px; }
 .rp.wide { grid-template-columns: 170px minmax(0, 0.7fr) minmax(0, 1.5fr); }
 .xt td.prio { background: #ffff00 !important; color: #111 !important; }
 @media (max-width: 760px) { .rp.wide { grid-template-columns: 1fr; } }
+
+/* 9단계: 시장상황 · 생활권 · 시세지도 · 단지분석 */
+.zcard { border: 1px solid var(--line); border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 6px; background: var(--panel); }
+.zcard .row { gap: 6px; align-items: center; }
+.zcard .row .inp { flex: 1; padding: 6px 8px; }
+.zprio { background: #ffff00; color: #111; border-radius: 6px; min-width: 24px; text-align: center; padding: 2px 6px; }
+.zf { display: flex; gap: 8px; align-items: flex-start; }
+.zf textarea, .zf .zlikes { flex: 1; }
+.zf textarea { padding: 6px 8px; resize: vertical; }
+.zlikes { display: flex; flex-direction: column; gap: 4px; }
+.zlikes label { display: flex; gap: 6px; align-items: center; }
+.zlikes .inp { flex: 1; padding: 5px 8px; }
+.zgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.zgrid textarea { width: 100%; padding: 6px 8px; resize: vertical; }
+.sm-list { display: flex; flex-direction: column; gap: 8px; }
+.sm-prev { display: grid; grid-template-columns: 1.2fr 1fr; gap: 6px; }
+.sm-map { border: 1px dashed var(--line); border-radius: 8px; display: grid; place-items: center; color: var(--muted, #8aa); min-height: 120px; }
+.sm-panel { background: #000; color: #fff; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; line-height: 1.6; }
+.sm-panel i { font-style: normal; color: #ffff00; font-weight: 700; margin-right: 4px; display: block; }
+.sm-panel mark { background: #ffff00; color: #111; } .sm-panel .redm { color: #ff4d4d; }
+#mk-fact, #mk-feel { width: 100%; resize: vertical; line-height: 1.6; }
+@media (max-width: 760px) { .zgrid, .sm-prev { grid-template-columns: 1fr; } }
