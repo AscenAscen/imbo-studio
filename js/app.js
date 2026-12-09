@@ -4,6 +4,7 @@ import { KAKAO_JS_KEY } from "./kakao-key.js";
 import { parseQuery, matchCard, snippet, highlight, esc } from "./search.js";
 import * as B from "./backup.js";
 import * as X from "./excel.js";
+import * as AT from "./atlas.js";
 import { norm } from "./search.js";
 
 const $ = (id) => document.getElementById(id);
@@ -2359,7 +2360,7 @@ const DEFAULT_TPL = [
 ];
 // 담기 기본 칸을 찾을 때 쓰는 이름 단서 (슬라이드 id가 없을 때)
 const HINT_NAMES = { pop: "인구", job: "직장", traffic: "교통", hojae_tr: "교통호재", school: "학군", env: "환경", hojae_env: "환경호재", supply: "공급",
-  decision: "의사결정", tutor: "튜터", market: "시장" };
+  decision: "의사결정", tutor: "튜터", market: "시장", price_list: "가격순", front_list: "투자후보", grade: "급지", front_onepage: "원페이지", grouping: "그룹핑", top10: "TOP10" };
 const LOC_OF_SLIDE = { hojae_tr: "hojae", hojae_env: "hojae" };
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const newId = (p) => p + Math.random().toString(36).slice(2, 8);
@@ -2654,7 +2655,7 @@ function viewReport() {
     <div class="head"><h2>📝 임보작성</h2><div class="btns">
       <select id="rp-sel" class="sel">${reps.map((x) => `<option value="${x.id}" ${x.id === r.id ? "selected" : ""}>${esc(x.title)} (${esc(x.ym || "")})</option>`).join("")}</select>
       <button class="btn btn-small" id="rp-new">+ 새 임보</button><button class="btn btn-small" id="rp-edit">✏</button>
-      <button class="btn btn-small" id="rp-toced">🗂 목차 편집</button><button class="btn btn-small danger" id="rp-del">🗑</button>
+      <button class="btn btn-small" id="rp-toced">🗂 목차 편집</button><button class="btn btn-small" id="rp-atlas" title="단지 아틀라스 자료 가져오기 (읽기만)">🔗 아틀라스</button><button class="btn btn-small danger" id="rp-del">🗑</button>
       <button class="btn btn-small btn-gold-s" id="rp-ppt">⬇ PPT로 내보내기</button></div></div>
     <div class="prog"><div class="bar"><i style="width:${counted.length ? (doneN / counted.length) * 100 : 0}%"></i></div><span class="muted">슬라이드 완료 ${doneN}/${counted.length} · ${esc(regionLabel(r.region) || "지역 없음")} · ${esc(r.ym || "")}</span></div>
     <div class="rp ${cur && (flagsOf(cur).grade || flagsOf(cur).auto) ? "wide" : ""}">
@@ -2731,6 +2732,7 @@ function bindReport() {
     };
   };
   $("rp-toced").onclick = () => openTocEditor(r);
+  $("rp-atlas").onclick = () => openAtlas(r);
   $("rp-del").onclick = async () => {
     if (!confirm(`"${r.title}" 임보를 지울까요? 담은 카드 자체는 지워지지 않아요.`)) return;
     await F.deleteDoc(F.doc(db, "imbo_reports", r.id)); S.reports.delete(r.id); localStorage.removeItem("imbo.report"); toast("지웠어요"); render();
@@ -3175,17 +3177,161 @@ function buildPPT(r, P, pics = {}) {
       foot(sl, [it.src]);
     });
     tables.forEach((it) => {
-      const sl = P.addSlide(); bar(sl, `${title}  —  ${it.title.replace(/^\S+ — /, "")}`);
-      const hdr = it.headers.slice(0, 8).map((h) => ({ text: String(h), options: { bold: true, color: "FFFFFF", fill: { color: "000000" }, fontFace: FONTB, align: "center" } }));
-      const rows = it.rows.slice(0, 14).map((row) => row.slice(0, 8).map((v) => ({ text: String(v ?? ""), options: { align: "center" } })));
-      sl.addTable([hdr, ...rows], { x: 0.5, y: 0.85, w: W - 1, fontSize: 11, fontFace: FONT, color: INK, border: { type: "solid", pt: 0.5, color: "BFBFBF" }, autoPage: false, valign: "middle" });
-      foot(sl, [it.src]);
+      const hdr = it.headers.slice(0, 10).map((h) => ({ text: String(h), options: { bold: true, color: "FFFFFF", fill: { color: "000000" }, fontFace: FONTB, align: "center" } }));
+      const all = it.rows.slice(0, 140), PER = 14;   // 14줄씩 나눠서 여러 장 (최대 10장)
+      for (let i = 0; i < Math.max(1, all.length); i += PER) {
+        const sl = P.addSlide(); bar(sl, `${title}  —  ${it.title.replace(/^\S+ — /, "")}${i ? " (계속)" : ""}`);
+        const rows = all.slice(i, i + PER).map((row) => row.slice(0, 10).map((v) => ({ text: String(v ?? ""), options: { align: "center" } })));
+        sl.addTable([hdr, ...rows], { x: 0.5, y: 0.85, w: W - 1, fontSize: 11, fontFace: FONT, color: INK, border: { type: "solid", pt: 0.5, color: "BFBFBF" }, autoPage: false, valign: "middle" });
+        foot(sl, [it.src]);
+      }
     });
     // 내용이 있는 슬라이드에 붙인 그림은 바로 뒤에 한 장 더
     if (pic && !picUsed) { const sl = P.addSlide(); bar(sl, title); putPic(sl, picKey, 0.5, 0.85, W - 1, 6.1); }
   }));
   return { region, slides: P.slides ? P.slides.length : 0 };
 }
+// 🔗 11단계: 단지 아틀라스에서 가져오기 (읽기만)
+S.atlas = null;
+const AT_TABS = [["trk", "📈 시세트래킹"], ["yard", "🥇 1등뽑기"], ["land", "🏛 랜드마크"], ["one", "📄 원페이지 글"], ["grp", "🧮 시세그룹핑"]];
+const AT_HINT = { trk: "price_list", yard: "front_list", land: "grade", one: "front_onepage", grp: "grouping" };
+async function atlasData(force) {
+  if (S.atlas && !force) return S.atlas;
+  const cloud = await AT.loadCloud(S.user.uid).catch((e) => ({ err: e.message || String(e) }));
+  const grouping = await AT.loadLocal("apt.grouping.v1");
+  S.atlas = { cloud: cloud && !cloud.err ? cloud : null, err: cloud && cloud.err ? cloud.err : (!cloud ? "아틀라스 자동 동기화(구글) 기록이 아직 없어요." : ""), grouping, at: Date.now() };
+  return S.atlas;
+}
+// 탭별 표 만들기 → { title, headers, rows, src, extra }
+function atlasTable(tab, d, r, onlyHere, sel) {
+  const data = (d.cloud && d.cloud.data) || {};
+  const here = (code) => !onlyHere || !r.region || String(code || "").slice(0, 5) === r.region;
+  if (tab === "trk") {
+    const items = (data["apt.tracking.v1"] || []).filter((it) => here(it.code || it.id) && it.status !== "hide");
+    const list = items.map((it) => {
+      const q = AT.lastQuote(it.quotes);
+      const py = it.pyeong ? String(it.pyeong).replace(/평$/, "") : AT.toPyeong(it.g);
+      return { it, q, row: [it.name, `${py}평`, it.buildYear || "", it.households || "", it.zone || "", q ? AT.eok(q.s) : "", q ? AT.eok(q.r) : "", q && q.s != null && q.r != null ? AT.eok(q.s - q.r) : "", q ? AT.ymDot(q.ym) : ""] };
+    }).sort((a, b) => ((b.q && b.q.s) || 0) - ((a.q && a.q.s) || 0));
+    return { title: "시세트래킹 단지 (매매 높은 순)", headers: ["단지", "평형", "연식", "세대수", "생활권", "매매(억)", "전세(억)", "갭(억)", "기준월"], rows: list.map((x) => x.row), list, src: "단지 아틀라스 시세트래킹 (내 호가 기록)" };
+  }
+  if (tab === "yard") {
+    const picks = data["apt.yardPicks.v1"] || {}, cx = data["apt.yard.v1"] || {};
+    const yms = Object.keys(picks).map(Number).sort((a, b) => b - a);
+    const ym = sel && yms.includes(+sel) ? +sel : yms[0];
+    const rows = [];
+    Object.entries((ym && picks[ym]) || {}).sort((a, b) => +a[0] - +b[0]).forEach(([grp, g]) => Object.entries(g).sort((a, b) => +b[0] - +a[0]).forEach(([lo, p]) => {
+      const c = cx[p.id] || cx[String(p.id).split("#")[0]] || Object.values(cx).find((x) => x.name === p.name) || {};
+      if (!here(c.code || p.id)) return;
+      rows.push([`${grp}형`, `${AT.eok(+lo)}~${AT.eok(p.hi)}억`, p.name || "", [c.sgg, c.dong].filter(Boolean).join(" ")]);
+    }));
+    return { title: `1등뽑기 ${ym ? AT.ymDot(ym) : ""}`, headers: ["평형", "가격대", "🥇 1등 단지", "지역"], rows, src: "단지 아틀라스 1등뽑기", yms, ym };
+  }
+  if (tab === "land") {
+    const map = data["apt.land.v1"] || {}, ord = { S: 0, A: 1, B: 2 };
+    const rows = Object.entries(map).filter(([id]) => here(id)).map(([id, l]) => {
+      const q = AT.lastQuote(l.quotes), g = AT.parseId(id).g;
+      return [l.grade || "", l.name || "", [l.sgg, l.dong].filter(Boolean).join(" "), g ? `${AT.toPyeong(g)}평` : "", q ? AT.eok(q.s) : "", q ? AT.eok(q.r) : "", q ? AT.ymDot(q.ym) : ""];
+    }).sort((a, b) => (ord[a[0]] ?? 9) - (ord[b[0]] ?? 9) || (+b[4] || 0) - (+a[4] || 0));
+    return { title: "랜드마크 단지", headers: ["등급", "단지", "지역", "평형", "매매(억)", "전세(억)", "기준월"], rows, src: "단지 아틀라스 랜드마크" };
+  }
+  if (tab === "one") {
+    const pages = data["apt.onepage.v1"] || {};
+    const keys = Object.keys(pages).filter((k) => here(k.split("|")[0])).sort((a, b) => +b.split("|")[1] - +a.split("|")[1]);
+    const key = sel && keys.includes(sel) ? sel : keys[0];
+    const t = (key && pages[key].t) || {};
+    const parts = [["sum", "지역정리"], ["risk", "리스크"], ["mine", "내 생각"]].filter(([k]) => (t[k] || "").trim());
+    return { title: "원페이지 글", keys, key, text: parts.map(([k, n]) => `[${n}]\n${t[k].trim()}`).join("\n\n"), src: `단지 아틀라스 원페이지${key ? " (" + AT.ymDot(key.split("|")[1]) + ")" : ""}` };
+  }
+  if (tab === "grp") {
+    const st = d.grouping; if (!st || !(st.boards || []).length) return { title: "시세그룹핑", rows: [], headers: [], none: true };
+    const bi = sel != null && st.boards[+sel] ? +sel : (st.cur || 0), b = st.boards[bi];
+    const rows = (b.bands || []).map((band) => [`${band.lo}~${band.hi}억`, ...(b.zones || []).map((z) => String((b.cells || {})[`${band.lo}|${z.id}`] || "").replace(/\n/g, ", "))])
+      .filter((row) => row.slice(1).some((v) => v.trim()));
+    return { title: `시세그룹핑 — ${b.name}`, headers: ["가격대", ...(b.zones || []).map((z) => z.name)], rows, src: "단지 아틀라스 시세그룹핑 (이 PC)", boards: st.boards.map((x) => x.name), bi };
+  }
+  return { rows: [] };
+}
+function openAtlas(r) {
+  let tab = S.atTab || "trk", onlyHere = true, sel = null, picked = null;
+  openModal(`<div class="sheet-h">🔗 단지 아틀라스에서 가져오기<button class="x" data-close>✕</button></div>
+    <p class="muted small">아틀라스 자료는 <b>읽기만</b> 해요 (아틀라스 쪽은 바뀌지 않아요). 가져온 표·글은 이 임보에 복사돼요.</p>
+    <div class="pills nomb" id="at-tabs">${AT_TABS.map(([k, n]) => `<button class="pill ${k === tab ? "on" : ""}" data-attab="${k}">${n}</button>`).join("")}</div>
+    <div id="at-body" class="at-body"><div class="empty small-empty">불러오는 중…</div></div>
+    <div class="sheet-f wrap"><button class="btn btn-small" id="at-reload">↻ 다시 읽기</button><span class="muted small" id="at-info"></span><span class="spacer"></span>
+      <select id="at-to" class="inp at-to"></select><button class="btn btn-gold-s" id="at-go">🧺 담기</button></div>`);
+  const draw = async () => {
+    const d = await atlasData(false);
+    const T = atlasTable(tab, d, r, onlyHere, sel);
+    const tgt = $("at-to"), keep = tgt.dataset.tab === tab ? tgt.value : "";
+    tgt.innerHTML = slideOptions(r, keep || resolveSlide(r, AT_HINT[tab])); tgt.dataset.tab = tab;
+    $("at-info").textContent = d.cloud ? `동기화 ${d.cloud.savedAt ? d.cloud.savedAt.slice(0, 16).replace("T", " ") : ""}` : "";
+    const head = `<div class="row wrap">${tab !== "grp" ? `<label class="chk small"><input type="checkbox" id="at-here" ${onlyHere ? "checked" : ""}> 이 임보 지역(${esc(regionLabel(r.region) || "지역 없음")})만</label>` : ""}
+      ${T.yms && T.yms.length ? `<select id="at-sel" class="mini">${T.yms.map((y) => `<option value="${y}" ${y === T.ym ? "selected" : ""}>${AT.ymDot(y)}</option>`).join("")}</select>` : ""}
+      ${T.keys && T.keys.length ? `<select id="at-sel" class="mini">${T.keys.map((k) => `<option value="${esc(k)}" ${k === T.key ? "selected" : ""}>${esc(regionLabel(k.split("|")[0]))} ${AT.ymDot(k.split("|")[1])}</option>`).join("")}</select>` : ""}
+      ${T.boards ? `<select id="at-sel" class="mini">${T.boards.map((n, i) => `<option value="${i}" ${i === T.bi ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>` : ""}</div>`;
+    let body;
+    if (tab !== "grp" && !d.cloud) body = `<div class="empty small-empty">${esc(d.err || "아틀라스 기록을 읽지 못했어요.")}<br><span class="muted">아틀라스 설정에서 자동 동기화를 <b>구글 로그인</b> 방식으로 켜 두면 여기서 읽을 수 있어요.</span></div>`;
+    else if (tab === "grp" && T.none) body = `<div class="empty small-empty">이 PC에 시세그룹핑 표가 없어요.<br><span class="muted">시세그룹핑은 동기화가 안 돼서, 그룹핑을 만든 <b>그 PC·그 브라우저</b>에서만 가져올 수 있어요.</span></div>`;
+    else if (tab === "one") body = T.keys.length ? `<pre class="at-pre">${esc(T.text || "(이 달은 적은 글이 없어요)")}</pre><p class="muted small">담기를 누르면 고른 슬라이드의 <b>내 글</b> 끝에 붙어요.</p>` : `<div class="empty small-empty">이 지역의 원페이지 글이 없어요.</div>`;
+    else if (!T.rows.length) body = `<div class="empty small-empty">가져올 자료가 없어요.${onlyHere && tab !== "grp" ? `<br><span class="muted">"이 임보 지역만"을 끄면 다른 지역도 보여요.</span>` : ""}</div>`;
+    else {
+      if (tab === "trk" && (!picked || picked.length !== T.rows.length)) picked = T.rows.map(() => true);
+      body = `<div class="xwrap at-tbl"><table class="xt"><thead><tr>${tab === "trk" ? `<th><input type="checkbox" id="at-all" ${picked.every(Boolean) ? "checked" : ""}></th>` : ""}${T.headers.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead>
+        <tbody>${T.rows.map((row, i) => `<tr>${tab === "trk" ? `<td><input type="checkbox" data-atp="${i}" ${picked[i] ? "checked" : ""}></td>` : ""}${row.map((v) => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+        <p class="muted small">${T.rows.length}줄 · ${tab === "trk" ? "TOP3·저환수원 슬라이드를 고르면 표 대신 후보 줄로 들어가요 · " : ""}PPT에서는 14줄씩 나눠 나가요.</p>
+        ${tab === "trk" && T.list.some((x) => x.it.zone) ? `<button class="btn btn-small" id="at-zones">🧭 생활권 목록 가져오기</button>` : ""}`;
+    }
+    $("at-body").innerHTML = head + body;
+    $("at-body").querySelectorAll("[data-atp]").forEach((cb) => cb.onchange = () => { picked[+cb.dataset.atp] = cb.checked; });
+    const all = $("at-all"); if (all) all.onchange = () => { picked = picked.map(() => all.checked); draw(); };
+    const hc = $("at-here"); if (hc) hc.onchange = () => { onlyHere = hc.checked; picked = null; sel = null; draw(); };
+    const sc = $("at-sel"); if (sc) sc.onchange = () => { sel = sc.value; draw(); };
+    const zb = $("at-zones"); if (zb) zb.onclick = async () => {
+      const have = new Set((r.zones || []).map((z) => (z.name || "").trim()));
+      const by = new Map();
+      T.list.forEach(({ it, q }) => { const z = (it.zone || "").trim(); if (!z) return; const cur = by.get(z); if (!cur || ((q && q.s) || 0) > ((cur.q && cur.q.s) || 0)) by.set(z, { it, q }); });
+      const add = [...by].filter(([z]) => !have.has(z)).map(([z, x]) => ({ id: newId("z"), name: z, leader: x.it.name }));
+      if (!add.length) return toast("새로 가져올 생활권이 없어요");
+      const zones = [...(r.zones || []), ...add];
+      await F.updateDoc(F.doc(db, "imbo_reports", r.id), { zones, updatedAt: Date.now() }); r.zones = zones;
+      toast(`🧭 생활권 ${add.length}개를 가져왔어요 (대장 = 매매 호가 가장 높은 단지)`);
+    };
+    $("at-go").disabled = !!body.includes("empty small-empty") && tab !== "one" || (tab === "one" && !(T.text || "").trim());
+    $("at-go").onclick = async () => {
+      const k = $("at-to").value; if (!k) return;
+      await migrateReport(r);
+      const s = repSec(r, k), sl = slideById(r, k), auto = sl ? flagsOf(sl).auto : "";
+      try {
+        if (tab === "one") {
+          const text = (s.text ? s.text.replace(/\s*$/, "") + "\n\n" : "") + T.text + `\n(출처: ${T.src})`;
+          await saveSec(r, k, { text });
+        } else if (tab === "trk" && ROWDEFS[auto]) {
+          const f = ROWDEFS[auto].field, rows = [...(s[f] || [])];
+          T.list.filter((_, i) => picked[i]).forEach(({ it, q }) => {
+            if (rows.length >= ROWDEFS[auto].max || rows.some((x) => x.name === it.name)) return;
+            rows.push({ name: it.name, size: `${it.pyeong ? String(it.pyeong).replace(/평$/, "") : AT.toPyeong(it.g)}`, price: q ? `${AT.eok(q.s)}/${AT.eok(q.r)}` : "" });
+          });
+          await saveSec(r, k, { [f]: rows });
+        } else {
+          const rows = tab === "trk" ? T.rows.filter((_, i) => picked[i]) : T.rows;
+          if (!rows.length) return toast("고른 줄이 없어요", true);
+          const it = { kind: "table", title: `아틀라스 — ${T.title}`, headers: T.headers, rows, src: T.src, at: Date.now() };
+          await saveSec(r, k, { items: [...s.items, it] });
+        }
+        S.atTab = tab; setActive(r.id); S.rpSec = k; closeModal(); toast(`🧺 ${slidePath(r, k)} 에 담았어요`); render();
+      } catch (e) { toast("담기 실패: " + (e.code || e.message), true); }
+    };
+  };
+  $("sheet").querySelectorAll("[data-attab]").forEach((b) => b.onclick = () => {
+    tab = b.dataset.attab; sel = null; picked = null; onlyHere = tab !== "yard";
+    $("sheet").querySelectorAll("[data-attab]").forEach((x) => x.classList.toggle("on", x === b)); draw();
+  });
+  $("at-reload").onclick = async () => { $("at-body").innerHTML = `<div class="empty small-empty">다시 읽는 중…</div>`; await atlasData(true); draw(); };
+  onlyHere = tab !== "yard";
+  draw().catch((e) => { $("at-body").innerHTML = `<div class="empty small-empty">읽기 실패: ${esc(e.message)}</div>`; });
+}
+
 // 📷 내보내기 전 그림 붙이기 — 그림은 저장하지 않고 이 창을 닫거나 새로고침하면 사라져요
 S.pics = {};
 const zoneKey = (z) => z.id || z.name;
