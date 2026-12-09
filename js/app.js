@@ -2819,7 +2819,7 @@ function bindReport() {
     toast(`${slidePath(r, to)} 로 옮겼어요`); render();
   });
   const th = $("rp-thought"); if (th) th.onclick = () => conclusionToThought(r, ta.value, true);
-  $("rp-ppt").onclick = () => exportPPT(r);
+  $("rp-ppt").onclick = () => openPicPicker(r);
 }
 
 // 🗂 목차 편집
@@ -2949,7 +2949,7 @@ function loadPPT() {
   });
   return pptReady;
 }
-function buildPPT(r, P) {
+function buildPPT(r, P, pics = {}) {
   P.layout = "LAYOUT_WIDE";
   const NAVY = "002060", INK = "111111", MUTE = "7F7F7F", PINK = "FFCCCC";
   const FONT = "이사만루체 Light", FONTB = "이사만루체 Medium", FCOVER = "더잠실 4 Medium";
@@ -2958,7 +2958,14 @@ function buildPPT(r, P) {
   const [yy, mm] = (r.ym || B.todayKST().slice(0, 7)).split("-");
   // 내보낼 슬라이드 고르기: 자료·글이 있거나 ⬜ 빈 자리
   const toc = tocOf(r);
-  const plan = toc.map((ch) => ({ ch, slides: ch.slides.filter((sl) => { const s = repSec(r, sl.id); return sl.blank || s.items.length || s.text.trim() || hasGrade(s) || autoHas(r, sl); }) })).filter((x) => x.slides.length);
+  const plan = toc.map((ch) => ({ ch, slides: ch.slides.filter((sl) => { const s = repSec(r, sl.id); return sl.blank || s.items.length || s.text.trim() || hasGrade(s) || autoHas(r, sl) || pics["sl:" + sl.id]; }) })).filter((x) => x.slides.length);
+  // 붙인 그림: 상자 안에 비율 유지해서 가운데 놓기
+  const putPic = (sl, key, x, y, w, h) => {
+    const pc = pics[key]; if (!pc) return false;
+    const k = Math.min(w / pc.w, h / pc.h), iw = pc.w * k, ih = pc.h * k;
+    sl.addImage({ data: pc.data, x: x + (w - iw) / 2, y: y + (h - ih) / 2, w: iw, h: ih });
+    return true;
+  };
   let n = 0; const num = {}; plan.forEach(({ ch }) => { num[ch.id] = ch.num ? ++n : null; });
   const chName = (ch) => (num[ch.id] ? `${num[ch.id]}. ` : "") + ch.name;
   const barTitle = (ch, sl) => (ch.slides.length === 1 && ch.name.replace(/\s*정리$/, "") === sl.name.replace(/\s*정리$/, "")) ? chName(ch) : `${chName(ch)}  │  ${sl.name}`;
@@ -3077,7 +3084,7 @@ function buildPPT(r, P) {
     }
     if (a === "zones") {
       const sl = P.addSlide(); bar(sl, title);
-      dashed(sl, 0.5, 0.85, 6.6, 6.1, "생활권 지도를 붙여 주세요");
+      if (!putPic(sl, "zmap", 0.5, 0.85, 6.6, 6.1)) dashed(sl, 0.5, 0.85, 6.6, 6.1, "생활권 지도를 붙여 주세요");
       const H = { bold: true, color: "FFFFFF", fill: { color: "000000" } };
       sl.addTable([[cell("순위", H), cell("생활권", H), cell("생활권 대장", H)],
         ...zs.map((z, i) => [cell(i + 1, { bold: true, fill: { color: "FFFF00" } }), cell(z.name, { fontFace: FONTB }), cell(z.leader || "")])],
@@ -3086,7 +3093,7 @@ function buildPPT(r, P) {
     }
     if (a === "sisemap") zs.forEach((z, i) => {
       const sl = P.addSlide(); bar(sl, `${title}  —  ${z.name}`);
-      dashed(sl, 0.5, 0.85, 7.9, 6.1, `${z.name} 시세지도를 붙여 주세요`);
+      if (!putPic(sl, "sise:" + zoneKey(z), 0.5, 0.85, 7.9, 6.1)) dashed(sl, 0.5, 0.85, 7.9, 6.1, `${z.name} 시세지도를 붙여 주세요`);
       const px = 8.6, pw = W - px - 0.5;
       sl.addShape(P.ShapeType.rect, { x: px, y: 0.85, w: pw, h: 6.1, fill: { color: "000000" }, line: { color: "000000" } });
       const runs = [];
@@ -3123,6 +3130,8 @@ function buildPPT(r, P) {
     const fl = flagsOf(slDef), gHas = fl.grade && hasGrade(s);
     let aHas = autoHas(r, slDef);
     let skipMain = false;
+    const picKey = "sl:" + slDef.id, pic = pics[picKey];
+    let picUsed = false;
     if (aHas && SPECIAL.has(fl.auto)) { special(fl.auto, { ...slDef, ch }, s, title); aHas = false; skipMain = !txt && !others.length && !gHas; }
     if (!skipMain && (txt || others.length || slDef.blank || gHas || aHas || (!charts.length && !tables.length))) chunk(others, 7).forEach((part, pi) => {
       const sl = P.addSlide();
@@ -3131,10 +3140,18 @@ function buildPPT(r, P) {
       let y0 = 0.85;
       if (pi === 0 && gHas) y0 = gradeHead(sl, s);
       if (pi === 0 && aHas) y0 = autoTable(sl, slDef, s, y0);
+      const bodyEmpty = !showTxt && !part.length && !gHas && !aHas;
       if (slDef.blank && pi === 0) {
-        sl.addShape(P.ShapeType.rect, { x: 0.5, y: 0.9, w: W - 1, h: 6.0, fill: { color: "FFFFFF" }, line: { color: "A6A6A6", width: 1.25, dashType: "dash" } });
-        sl.addText("이 자리는 PPT에서 직접 채워 주세요", { x: 0.5, y: 0.9, w: W - 1, h: 6.0, align: "center", valign: "middle", fontSize: 18, color: "A6A6A6", fontFace: FONT });
-        if (showTxt) sl.addText(textRuns(txt, 13), { x: 0.8, y: 1.1, w: W - 1.6, h: 1.6, valign: "top", paraSpaceAfter: 4 });
+        if (pic) {
+          if (showTxt) sl.addText(textRuns(txt, 13), { x: 0.5, y: 0.8, w: W - 1, h: 1.0, valign: "top", paraSpaceAfter: 4 });
+          putPic(sl, picKey, 0.5, showTxt ? 1.9 : 0.85, W - 1, showTxt ? 5.05 : 6.1); picUsed = true;
+        } else {
+          sl.addShape(P.ShapeType.rect, { x: 0.5, y: 0.9, w: W - 1, h: 6.0, fill: { color: "FFFFFF" }, line: { color: "A6A6A6", width: 1.25, dashType: "dash" } });
+          sl.addText("이 자리는 PPT에서 직접 채워 주세요", { x: 0.5, y: 0.9, w: W - 1, h: 6.0, align: "center", valign: "middle", fontSize: 18, color: "A6A6A6", fontFace: FONT });
+          if (showTxt) sl.addText(textRuns(txt, 13), { x: 0.8, y: 1.1, w: W - 1.6, h: 1.6, valign: "top", paraSpaceAfter: 4 });
+        }
+      } else if (pi === 0 && pic && bodyEmpty) {
+        putPic(sl, picKey, 0.5, y0, W - 1, 6.95 - y0); picUsed = true;
       } else {
         const hh = Math.max(0.8, 6.95 - y0);
         if (showTxt) sl.addText(textRuns(txt, aHas ? 13 : 15), { x: 0.5, y: y0, w: part.length ? 6.6 : W - 1, h: hh, valign: "top", paraSpaceAfter: 6 });
@@ -3164,17 +3181,91 @@ function buildPPT(r, P) {
       sl.addTable([hdr, ...rows], { x: 0.5, y: 0.85, w: W - 1, fontSize: 11, fontFace: FONT, color: INK, border: { type: "solid", pt: 0.5, color: "BFBFBF" }, autoPage: false, valign: "middle" });
       foot(sl, [it.src]);
     });
+    // 내용이 있는 슬라이드에 붙인 그림은 바로 뒤에 한 장 더
+    if (pic && !picUsed) { const sl = P.addSlide(); bar(sl, title); putPic(sl, picKey, 0.5, 0.85, W - 1, 6.1); }
   }));
   return { region, slides: P.slides ? P.slides.length : 0 };
 }
-async function exportPPT(r) {
+// 📷 내보내기 전 그림 붙이기 — 그림은 저장하지 않고 이 창을 닫거나 새로고침하면 사라져요
+S.pics = {};
+const zoneKey = (z) => z.id || z.name;
+function picSlots(r) {
+  const toc = tocOf(r), nums = chapNums(toc), need = [], opt = [];
+  toc.forEach((ch) => ch.slides.forEach((sl) => {
+    const path = slidePath(r, sl.id), a = flagsOf(sl).auto;
+    if (sl.blank) need.push({ key: "sl:" + sl.id, label: `⬜ ${path}` });
+    else if (a === "zones") { if (zonesOf(r).length) need.push({ key: "zmap", label: `🧭 ${path} — 생활권 지도` }); }
+    else if (a === "sisemap") zonesOf(r).forEach((z) => need.push({ key: "sise:" + zoneKey(z), label: `🗺 ${path} — ${z.name}` }));
+    else opt.push({ key: "sl:" + sl.id, label: path, ch: chapLabel(ch, nums) });
+  }));
+  return { need, opt };
+}
+async function readPic(file) {
+  const url = await new Promise((ok, bad) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = bad; fr.readAsDataURL(file); });
+  const img = await new Promise((ok, bad) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => bad(new Error("그림을 읽지 못했어요")); im.src = url; });
+  let w = img.naturalWidth, h = img.naturalHeight, data = url;
+  const MAX = 2400;
+  if (w > MAX || h > MAX || url.length > 3e6) {   // 너무 크면 줄여서 PPT를 가볍게
+    const k = Math.min(1, MAX / Math.max(w, h)); w = Math.round(w * k); h = Math.round(h * k);
+    const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+    const cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, w, h); cx.drawImage(img, 0, 0, w, h);
+    data = cv.toDataURL("image/jpeg", 0.88);
+  }
+  return { data, w, h };
+}
+function openPicPicker(r) {
+  const pics = (S.pics[r.id] = S.pics[r.id] || {});
+  const { need, opt } = picSlots(r);
+  let active = (need[0] || opt[0] || {}).key;
+  const slot = (x) => `<div class="pslot ${pics[x.key] ? "has" : ""} ${x.key === active ? "on" : ""}" tabindex="0" data-pk="${esc(x.key)}">
+      <div class="pl">${esc(x.label)}</div>
+      ${pics[x.key] ? `<img src="${pics[x.key].data}" alt=""><button class="btn btn-small danger" data-prm="${esc(x.key)}">✕</button>` : `<div class="ph"><span>누르고 <b>Ctrl+V</b> · 끌어놓기<br>또는 <u data-pf="${esc(x.key)}">파일 고르기</u></span></div>`}</div>`;
+  const draw = () => {
+    const n = Object.keys(pics).length;
+    $("pic-body").innerHTML = `${need.length ? `<div class="lbl0">📍 그림 자리 (비워 두면 점선 틀로 나가요)</div><div class="pgrid">${need.map(slot).join("")}</div>` : ""}
+      <details ${opt.some((x) => pics[x.key]) ? "open" : ""}><summary class="lbl0">➕ 다른 슬라이드에도 그림 넣기 (선택)</summary>
+        <p class="muted small">비어 있는 슬라이드는 그림으로 채우고, 글이 있는 슬라이드는 바로 뒤에 그림 한 장이 더 붙어요.</p>
+        <div class="pgrid">${opt.map(slot).join("")}</div></details>`;
+    $("pic-n").textContent = n ? `그림 ${n}장` : "그림 없음";
+    const body = $("pic-body");
+    body.querySelectorAll("[data-pk]").forEach((el) => {
+      el.onclick = (e) => { if (e.target.closest("[data-prm],[data-pf]")) return; active = el.dataset.pk; body.querySelectorAll(".pslot").forEach((x) => x.classList.toggle("on", x === el)); el.focus(); };
+      el.ondragover = (e) => { e.preventDefault(); el.classList.add("drag"); };
+      el.ondragleave = () => el.classList.remove("drag");
+      el.ondrop = (e) => { e.preventDefault(); el.classList.remove("drag"); const f = [...(e.dataTransfer.files || [])].find((x) => x.type.startsWith("image/")); if (f) put(el.dataset.pk, f); };
+    });
+    body.querySelectorAll("[data-prm]").forEach((b) => b.onclick = () => { delete pics[b.dataset.prm]; draw(); });
+    body.querySelectorAll("[data-pf]").forEach((u) => u.onclick = () => { active = u.dataset.pf; $("pic-file").click(); });
+  };
+  const put = async (key, file) => {
+    try { pics[key] = await readPic(file); active = key; draw(); toast("📷 그림을 넣었어요"); }
+    catch (e) { toast(e.message, true); }
+  };
+  openModal(`<div class="sheet-h">📷 그림 붙이고 PPT 만들기<button class="x" data-close>✕</button></div>
+    <p class="muted small">시세지도·생활권 지도 캡처를 붙이면 PPT 점선 자리에 바로 들어가요. 그림은 <b>저장되지 않아요</b> (무료 유지). 새로고침하면 사라져요.</p>
+    <div id="pic-body" class="pic-body"></div>
+    <input type="file" id="pic-file" accept="image/*" hidden>
+    <div class="sheet-f"><span class="muted small" id="pic-n"></span><span class="spacer"></span><button class="btn" data-close>취소</button><button class="btn btn-gold-s" id="pic-go">⬇ PPT 만들기</button></div>`);
+  draw();
+  $("pic-file").onchange = (e) => { const f = e.target.files[0]; if (f && active) put(active, f); e.target.value = ""; };
+  const onPaste = (e) => {
+    if ($("modal").classList.contains("hidden") || !$("pic-body")) { document.removeEventListener("paste", onPaste); return; }
+    const f = [...(e.clipboardData?.items || [])].find((it) => it.type.startsWith("image/"))?.getAsFile();
+    if (!f) return toast("복사된 그림이 없어요. 캡처(Win+Shift+S) 후 다시 붙여 주세요", true);
+    if (!active) return toast("먼저 그림 넣을 칸을 눌러 주세요", true);
+    e.preventDefault(); put(active, f);
+  };
+  document.addEventListener("paste", onPaste);
+  $("pic-go").onclick = async () => { document.removeEventListener("paste", onPaste); closeModal(); await exportPPT(r, pics); };
+}
+async function exportPPT(r, pics = {}) {
   const btn = $("rp-ppt"); if (btn) { btn.disabled = true; btn.textContent = "만드는 중…"; }
   try {
     const ta = $("rp-text");
     if (ta && ta.value !== repSec(r, S.rpSec).text) await saveSec(r, S.rpSec, { text: ta.value });
     await loadPPT();
     const P = new window.PptxGenJS();
-    const { region } = buildPPT(r, P);
+    const { region } = buildPPT(r, P, pics);
     const name = `${region || r.title}_${(r.ym || "").replace("-", "")}`.replace(/[^\w가-힣 _.-]/g, "").replace(/\s+/g, "_");
     await P.writeFile({ fileName: `${name}.pptx` });
     const cs = conclSlide(r), concl = cs ? repSec(r, cs.id).text : "";
