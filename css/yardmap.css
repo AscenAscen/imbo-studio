@@ -1,0 +1,94 @@
+/* [앞마당] 탭 (js/yardmap.js) — 지역 박스 판 */
+#tab-yardmap .ym-help { margin: 4px 0 10px; }
+.ym-add { margin: 0 0 10px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 10px; }
+.ym-board { display: flex; gap: 10px; align-items: flex-start; overflow-x: auto; padding-bottom: 8px; }
+.ym-col { flex: 0 0 150px; min-width: 150px; display: flex; flex-direction: column; gap: 12px; }
+.ym-col.wide { flex: 0 0 470px; min-width: 470px; }
+.ym-grp { --gc: #888; }
+.ym-gh { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 6px; text-align: center; padding: 10px 8px 10px 12px; border-radius: 8px; background: color-mix(in srgb, var(--gc) 13%, var(--bg)); box-shadow: inset 4px 0 0 var(--gc); color: var(--text); font-weight: 700; letter-spacing: -.01em; line-height: 1.25; cursor: pointer; user-select: none; position: relative; }
+.ym-gt { flex-basis: 100%; font-size: 16px; }
+.ym-gc { flex-basis: auto; font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--gc) 22%, transparent); color: var(--text); font-variant-numeric: tabular-nums; }
+.ym-chev { display: none; position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-style: normal; transition: transform .15s; }
+.ym-grp:not(.open) .ym-chev { transform: translateY(-50%) rotate(-90deg); }
+.ym-gb { display: grid; grid-template-columns: 1fr; gap: 6px; margin-top: 8px; }
+.ym-gb.multi { grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(var(--rows), auto); grid-auto-flow: column; }
+.ym-b { position: relative; display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 36px; padding: 5px 8px; border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent); background: color-mix(in srgb, var(--text) 5%, var(--bg)); color: var(--sub); font-size: 13.5px; font-weight: 500; letter-spacing: -.01em; line-height: 1.2;
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--tc, transparent) 45%, transparent);
+  touch-action: manipulation; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; transition: background-color .15s, border-color .15s, transform .1s, box-shadow .15s, color .15s; }
+.ym-b:hover { color: var(--text); background: color-mix(in srgb, var(--text) 9%, var(--bg)); box-shadow: inset 3px 0 0 color-mix(in srgb, var(--tc, transparent) 70%, transparent), 0 2px 8px rgba(0,0,0,.14); }
+.ym-b:active { transform: scale(.97); }
+/* 마지막 시세 적은 날 · 평균 변화: 이름 아래 작은 줄 */
+.ym-b:has(.ym-st) { flex-wrap: wrap; row-gap: 1px; }
+.ym-b .ym-st { flex: 1 0 100%; text-align: center; font-size: 11px; font-weight: 500; color: var(--sub); font-variant-numeric: tabular-nums; }
+.ym-b .ym-st i { font-style: normal; font-weight: 700; } .ym-b .ym-st i.up { color: var(--up); } .ym-b .ym-st i.down { color: var(--down); }
+.ym-b .ym-p { opacity: .7; font-weight: 400; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+/* 켜짐: 급지 색(없으면 빨강) 연한 바탕 + 가는 테두리 + 왼쪽 굵은 띠 */
+.ym-b.on { --c: var(--tc, #e5484d); border: 1px solid color-mix(in srgb, var(--c) 70%, transparent); color: var(--text); font-weight: 700;
+  background: color-mix(in srgb, var(--c) 17%, var(--bg)); box-shadow: inset 4px 0 0 var(--c), 0 1px 6px color-mix(in srgb, var(--c) 25%, transparent); }
+.ym-b.nodata { border-style: dashed; opacity: .7; }
+.ym-b.ed { cursor: pointer; padding-right: 22px; }
+.ym-x { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; line-height: 16px; text-align: center; border-radius: 50%; font-size: 10px; background: var(--line); color: var(--text); }
+.ym-x:hover { background: #e02020; color: #fff; }
+.ym-city { display: flex; gap: 6px; }
+.ym-cl { flex: 0 0 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; border-radius: 8px; font-size: 12px; font-weight: 700; color: var(--text); background: color-mix(in srgb, var(--gc) 14%, var(--bg)); line-height: 1.25; }
+.ym-cl small { font-weight: 500; }
+.ym-cb { flex: 1; display: grid; gap: 6px; min-width: 0; }
+/* 두 번 누르면 나오는 옆 창 */
+.ym-detail { position: fixed; top: 0; right: 0; bottom: 0; width: min(820px, 96vw); z-index: 35; overflow: auto; padding: 12px 14px 24px; background: var(--bg); border-left: 1px solid var(--line); box-shadow: -12px 0 30px rgba(0,0,0,.35); }
+.ym-detail[hidden] { display: none; }
+.ym-dh { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 15px; position: sticky; top: -12px; background: var(--bg); padding: 4px 0; }
+.ym-sec { display: flex; align-items: center; gap: 8px; margin: 14px 0 6px; }
+.ym-t { width: 100%; font-size: 12.5px; }
+.ym-na { color: var(--sub); }
+.ym-real { margin-left: 3px; padding: 0 3px; border-radius: 3px; background: #ff9500; color: #fff; font-size: 10px; }
+/* 휴대폰: 권역을 위아래로 쌓고 접었다 펴기, 옆 창은 아래에서 올라오는 시트 */
+@media (max-width: 760px) {
+  .ym-board { flex-direction: column; overflow: visible; gap: 8px; }
+  .ym-col, .ym-col.wide { flex: none; width: 100%; min-width: 0; gap: 8px; }
+  .ym-chev { display: block; }
+  .ym-gh { padding: 12px 36px 12px 10px; justify-content: flex-start; text-align: left; flex-wrap: nowrap; gap: 8px; }
+  .ym-gt { flex: 1; flex-basis: auto; font-size: 15px; }
+  .ym-gb, .ym-gb.multi { grid-template-columns: repeat(2, 1fr); grid-template-rows: none; grid-auto-flow: row; }
+  .ym-grp:not(.open) .ym-gb { display: none; }
+  .ym-b { min-height: 44px; font-size: 14px; }
+  .ym-city { flex-direction: column; grid-column: 1 / -1; }
+  .ym-cl { flex: none; flex-direction: row; gap: 6px; padding: 4px; }
+  .ym-cb { grid-template-columns: repeat(2, 1fr); }
+  .ym-detail { top: auto; left: 0; width: auto; max-height: 78vh; border-left: 0; border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; box-shadow: 0 -10px 30px rgba(0,0,0,.4); }
+}
+
+/* 단지 창 표: 호가 입력칸 · 단지명 고정 · 오래된 실거래 옅게 */
+.ym-t input.ym-q { width: 66px; padding: 4px 6px; text-align: right; border-radius: 6px; }
+.ym-t input.ym-q:placeholder-shown { background: color-mix(in srgb, var(--accent) 7%, var(--bg)); }
+.ym-t th.ym-c0, .ym-t td.ym-c0 { width: 44px; min-width: 44px; max-width: 44px; padding-left: 6px; padding-right: 6px; text-align: center; }
+.ym-t td.ym-nm, .ym-t thead th:nth-child(2) { position: sticky; left: 44px; z-index: 1; background: var(--bg); }
+.ym-t thead th:nth-child(2) { z-index: 3; background: var(--panel2); }
+.ym-t td.ym-c0, .ym-t th.ym-c0 { position: sticky; left: 0; z-index: 1; background: var(--bg); }
+.ym-t thead th.ym-c0 { z-index: 3; background: var(--panel2); }
+.ym-t td.ym-nm small { margin-left: 4px; }
+.ym-t .ym-old { opacity: .6; }
+.ym-t td small { font-size: 11.5px; }
+@media (max-width: 760px) { .ym-t input.ym-q { width: 72px; min-height: 36px; font-size: 15px; } }
+
+/* 휴대폰: 단지 표를 한 줄짜리 가로 표 대신 단지별 카드로 (옆으로 밀지 않아도 호가 칸이 다 보이게) */
+@media (max-width: 760px) {
+  .ym-detail { padding: 10px 10px 24px; }
+  .ym-detail .tablewrap { overflow: visible; max-height: none; border: 0; }
+  .ym-t, .ym-t tbody, .ym-t tr, .ym-t td { display: block; }
+  .ym-t thead { display: none; }
+  .ym-t { width: 100%; }
+  .ym-t tr { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; padding: 10px 8px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--text) 3%, var(--bg)); }
+  .ym-t td, .ym-t td.ym-c0, .ym-t td.ym-nm { position: static !important; width: auto !important; min-width: 0 !important; max-width: none !important; padding: 0 !important; border: 0 !important; background: none !important; text-align: left !important; white-space: normal; }
+  .ym-t td.ym-c0 { grid-column: 1 / -1; font-size: 12px; font-weight: 700; color: var(--accent); }
+  .ym-t td.ym-c0:empty { display: none; }
+  .ym-t td.ym-nm { grid-column: 1; font-size: 15px; font-weight: 700; }
+  .ym-t td.ym-nm small { display: block; margin: 2px 0 0; font-weight: 400; }
+  .ym-t td:nth-child(3) { grid-column: 2; text-align: right !important; color: var(--sub); align-self: center; }
+  .ym-t td:nth-child(4)::before, .ym-t td:nth-child(5)::before, .ym-t td:nth-child(6)::before, .ym-t td:nth-child(7)::before { display: block; margin-bottom: 2px; font-size: 11px; color: var(--sub); font-weight: 400; }
+  .ym-t td:nth-child(4)::before { content: '매매 호가(억)'; }
+  .ym-t td:nth-child(5)::before { content: '전세 호가(억)'; }
+  .ym-t td:nth-child(6)::before { content: '직전 실거래 매매'; }
+  .ym-t td:nth-child(7)::before { content: '직전 실거래 전세'; }
+  .ym-t input.ym-q { width: 100%; box-sizing: border-box; }
+}

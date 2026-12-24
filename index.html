@@ -1,83 +1,1574 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>임보 스튜디오</title>
-  <meta name="theme-color" content="#0E3B2E">
-  <link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
-  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <link rel="manifest" href="manifest.json">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="임보 스튜디오">
-  <link rel="stylesheet" href="css/style.css?v=11">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>단지 아틀라스</title>
+<meta name="theme-color" content="#05070c">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icons/atlas-192.png">
+<link rel="apple-touch-icon" href="icons/atlas-180.png">
+<script src="js/owner.js?v=5cf60137"></script>
+<script>
+  /* 누가 쓰는지 먼저 표시 (js/access.js 가 로그인 확인 뒤 다시 맞춤) — 주인 파일(js/owner.js)이 없으면 지금까지처럼 모두 보임 */
+  (function () { try { var c = document.documentElement.classList, r = JSON.parse(localStorage.getItem('atlas.role') || '{}');
+    if (!window.ATLAS_OWNER) { c.add('is-owner', 'can-col', 'owner-unset'); return; }
+    if (r.uid && r.uid === window.ATLAS_OWNER) c.add('is-owner', 'can-col'); else if (r.col) c.add('can-col'); } catch (e) {} })();
+</script>
+<script>
+  /* 휴대폰이면 휴대폰 새 화면(m.html)으로 — 2026.12
+     · 폭 760px 이하 + 손가락 화면일 때만 (태블릿·PC 는 그대로)
+     · 주소 끝 ?pc=1 → 이 기기에서 계속 PC 화면 (m.html 을 열면 풀림) / ?pc=t → 이번 한 번만 PC 화면 / ?pc=0 → 고정 풀기 */
+  (function () {
+    try {
+      var q = location.search;
+      if (/[?&]pc=1/.test(q)) localStorage.setItem('atlas.forcePc', '1');
+      if (/[?&]pc=0/.test(q)) localStorage.removeItem('atlas.forcePc');
+      if (/[?&]pc=(1|t)/.test(q) || localStorage.getItem('atlas.forcePc')) return;
+      var small = Math.min(window.innerWidth || 9999, screen.width || 9999) <= 760;
+      var touch = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+      if (small && touch) location.replace('m.html' + location.hash);
+    } catch (e) { /* 이동 못 하면 PC 화면 그대로 */ }
+  })();
+</script>
+<script>
+  /* 저장해 둔 배경 테마를 화면이 그려지기 전에 적용 */
+  try { var t = JSON.parse(localStorage.getItem('apt.theme') || '""'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}
+</script>
+<!-- 글꼴: 프리텐다드 (화면 전체). 필요한 글자만 내려받는 가벼운 판 -->
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css">
+<script>
+  /* 화면 파일 묶음 (scripts/build_bundle.py 가 만듭니다) — 접속할 때 css 9개 → 1개. 이 목록이 묶는 순서이자 묶음이 안 열릴 때의 원본 목록 */
+  var BUILD = '4fa44c43';
+  var CSS_FILES = ['css/style.css', 'css/start.css', 'css/labels.css', 'css/yardmap.css', 'css/onepage.css', 'css/compare2.css', 'css/imjangmap.css'];
+  var RAW = /[?&]raw=1/.test(location.search);            // 주소 끝에 ?raw=1 → 묶음 없이 원본 파일로 열기 (고친 파일 확인용)
+  function cssRaw() { CSS_FILES.forEach(function (f) { var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = f; document.head.appendChild(l); }); }
+  if (RAW) cssRaw(); else document.write('<link rel="stylesheet" href="css/bundle.css?v=' + BUILD + '" onerror="cssRaw()">');
+</script>
 </head>
 <body>
 
-  <section id="view-loading" class="center">
-    <div class="card">
-      <img class="logo" src="icons/icon-192.png" alt="">
-      <h1>임보 스튜디오</h1>
-      <div class="spinner"></div>
-    </div>
-  </section>
+<header class="top">
+  <h1><img src="icons/atlas-192.png" alt="" width="30" height="30" style="width:30px;height:30px;border-radius:8px;vertical-align:middle;margin-right:8px;object-fit:cover"><span style="vertical-align:middle">단지 아틀라스</span></h1>
+  <nav class="tabs" id="tabs" aria-label="탭 메뉴">
+    <button data-tab="start" class="on">홈</button>
+    <button data-tab="yardmap">앞마당</button>
+    <button data-tab="yard">1등뽑기</button>
+    <button data-tab="tracking">시세트래킹 <span class="badge" id="trackCount">0</span></button>
+    <button data-tab="onepan">한판정리</button>
+    <button data-tab="smap">시세지도</button>
+    <button data-tab="land">랜드마크</button>
+    <button data-tab="survey">전수조사</button>
+    <button data-tab="cmp2">비교</button>
+    <button data-tab="onepage">원페이지</button>
+    <button data-tab="alerts">🔔 알림</button>
+    <button data-tab="alerts2" data-more>트래킹 알림</button>
+    <button data-tab="cxmap" data-more>단지 지도</button>
+    <button data-tab="map" data-more>트래킹지도</button>
+    <button data-tab="supplymap" data-more>공급지도</button>
+    <button data-tab="v3d" data-more>3D</button>
+    <button data-tab="sat" data-more>위성지도</button>
+    <button data-tab="count" data-more>단지 수</button>
+    <button data-tab="imjangmap" data-more>임장지도</button>
+    <button data-tab="home" data-more>최근 거래</button>
+    <button data-tab="search" data-more>실거래 조회</button>
+    <button data-tab="compare" data-more>단지 비교</button>
+    <button data-tab="infra" data-more>입지 분석</button>
+    <button data-tab="grouping" data-more>시세그룹핑</button>
+    <button data-tab="trends" data-more>지역 동향</button>
+    <button data-tab="supply" data-more>공급</button>
+    <button data-tab="migration" data-more>인구이동</button>
+    <button data-tab="invest" data-more>투자금</button>
+    <button data-tab="market" data-more>시장 신호</button>
+    <button data-tab="my" data-more>내 분석</button>
+    <button data-tab="guide">가이드·설정</button>
+  </nav>
+  <button id="btnCmdK" class="ckbtn" title="어디서든 단지 찾기 (Ctrl+K 또는 / 키)">🔍 <span class="lg">단지 찾기 <kbd>Ctrl K</kbd></span></button>
+  <button id="btnHealth" class="hbtn" title="자동 수집 상태">수집 상태 확인 중…</button>
+  <button id="btnTopSet" class="ckbtn topmore" title="잠금 · 배경색 · 데이터 기준" aria-label="잠금 · 배경색 · 데이터 기준" aria-expanded="false">⚙<i class="topdot"></i></button>
+  <div class="topset" id="topSet">
+    <button id="btnLock" class="lockbtn">🔓 잠금</button>
+    <label class="themepick">배경
+      <select id="themeSel">
+        <option value="">검정 (기본)</option><option value="dark">짙은 회색</option><option value="navy">남색</option>
+        <option value="white">흰색</option><option value="cream">아이보리</option><option value="mint">연한 민트</option>
+      </select>
+    </label>
+    <div class="status" id="status">데이터 상태 확인 중…</div>
+  </div>
+</header>
 
-  <section id="view-login" class="center hidden">
-    <div class="card">
-      <img class="logo" src="icons/icon-192.png" alt="">
-      <h1>임보 스튜디오</h1>
-      <p>허용된 계정만 이용할 수 있어요</p>
-      <button id="btn-login" class="btn btn-gold">구글로 로그인</button>
-      <p id="login-msg" class="msg bad"></p>
-    </div>
-  </section>
+<!-- ═══════════════ 1. 실거래 조회 ═══════════════ -->
+<!-- ═══════════════ 0. 최근 거래 (첫 화면) ═══════════════ -->
+<!-- ═══════════════ 홈 (첫 화면 · 화면 전체 지도) — 내용은 js/start.js 가 채움 ═══════════════ -->
+<main id="tab-today" class="tab" hidden></main>
+<main id="tab-start" class="tab"></main>
 
-  <section id="view-denied" class="center hidden">
-    <div class="card">
-      <img class="logo" src="icons/icon-192.png" alt="">
-      <h1>🔒 접근 권한이 없어요</h1>
-      <p><span id="denied-email" class="email"></span> 계정은</p>
-      <p>허용 목록에 없어요.</p>
-      <button id="btn-switch" class="btn btn-gold">다른 계정으로 로그인</button>
-    </div>
-  </section>
-
-  <section id="view-app" class="hidden">
-    <header class="top">
-      <a href="#/home" class="brand"><img src="icons/icon-192.png" alt=""><span class="name">임보 스튜디오</span></a>
-      <span id="role-badge" class="role"></span>
-      <div class="searchbox">
-        <span class="sicon">🔍</span>
-        <input id="q" type="search" placeholder="검색어를 입력하세요  ( / )" autocomplete="off">
+<!-- ═══════════════ 0. 단지 지도 ═══════════════ -->
+<main id="tab-cxmap" class="tab" hidden>
+  <section class="panel hmcond cxmcond">
+    <details id="cxmCond">
+      <summary><span id="cxmCondSum">전체 단지</span> <span class="hmchg">조건 바꾸기 ▾</span></summary>
+      <div class="hmrow">
+        <span class="hmk">지역</span>
+        <span id="cxmChips" class="hmchips"></span>
+        <span class="hmaddwrap"><button id="cxmAddReg" class="mini">+ 지역 추가 ▾</button><div id="cxmRegPop" class="hmregpop" hidden></div></span>
+        <button id="cxmLoc" class="mini">📍 내 위치</button>
+        <label class="inline" title="지도를 옮기면 화면 가운데 시군구를 저절로 불러옵니다"><input type="checkbox" id="cxmAuto"> 지도 옮기면 옆 지역도</label>
       </div>
-      <button id="btn-quick" class="btn btn-small owner-only">⚡ 빠른 메모</button>
-      <div class="menu">
-        <button id="btn-user" class="btn btn-small">👤 ▾</button>
-        <div id="user-pop" class="pop hidden">
-          <div id="who" class="muted"></div>
-          <a class="pop-item" href="../apt-dashboard-pro/" target="_blank" rel="noopener">🏙 단지 아틀라스 ↗</a>
-          <button id="btn-logout" class="pop-item">로그아웃</button>
+      <div class="hmrow">
+        <span class="hmk">평형</span>
+        <span class="seg" id="cxmPy" title="여러 개를 함께 고를 수 있습니다"><button data-v="">전체</button><button data-v="s">소형</button><button data-v="59">59</button><button data-v="74">74</button><button data-v="84">84</button><button data-v="L">대형</button><button data-v="R">직접 (○평~○평)</button></span>
+        <span id="cxmPyCustom" hidden><input id="cxmPyMin" type="number" min="0" max="120" placeholder="최소" style="width:70px"> ~ <input id="cxmPyMax" type="number" min="0" max="120" placeholder="최대" style="width:70px"> 평 <small class="hint" style="margin:0">공급평 (84㎡ ≈ 34평)</small></span>
+      </div>
+      <div class="hmrow">
+        <span class="hmk">세대수</span>
+        <span class="seg" id="cxmHh"><button data-v="0">전체</button><button data-v="200">200↑</button><button data-v="300">300↑</button><button data-v="500">500↑</button><button data-v="1000">1,000↑</button><button data-v="2000">2,000↑</button><button data-v="-1">직접</button></span>
+        <span id="cxmHhCustom" hidden><input id="cxmHhMin" type="number" min="0" step="50" placeholder="최소" style="width:80px"> ~ <input id="cxmHhMax" type="number" min="0" step="50" placeholder="최대" style="width:80px"> 세대</span>
+      </div>
+      <div class="hmrow">
+        <span class="hmk">연식</span>
+        <span class="seg" id="cxmAge"><button data-v="0">전체</button><button data-v="5">5년↓</button><button data-v="10">10년↓</button><button data-v="20">20년↓</button><button data-v="-1">직접</button></span>
+        <span id="cxmAgeCustom" hidden><input id="cxmAgeMax" type="number" min="0" max="60" placeholder="연차" style="width:70px"> 년 이내</span>
+      </div>
+      <div class="hmrow">
+        <label class="inline"><input type="checkbox" id="cxmMine"> ⭐ 내 단지만 (시세트래킹)</label>
+        <label class="inline"><input type="checkbox" id="cxmAll"> 거래 적은 단지도 모두 보기</label>
+        <span id="cxmHidWrap" hidden><label class="inline"><input type="checkbox" id="cxmShowHid"> 숨긴 단지 <span id="cxmHidN">0</span>곳 흐리게 보기</label> <button id="cxmClearHid" class="mini">모두 다시 보이기</button></span>
+        <span class="grow"></span>
+        <button id="btnCxmStyle" class="mini">🎨 라벨 꾸미기</button>
+      </div>
+    </details>
+    <div id="cxmStyle" class="cxmstyle" hidden></div>
+  </section>
+  <section class="panel cxmpanel">
+    <div class="cxmwrap"><div id="cxmMap" class="cxmmap"></div><button id="cxmLoc2" class="cxmloc" title="내 위치로 이동하고 주변 단지 불러오기"><span>◎</span><b>내 위치</b></button></div>
+    <p class="hint" id="cxmMsg">지도를 준비하는 중…</p>
+    <p class="hint cxmlegend">👑 동마다 대장 단지(200세대↑, 최근 1년 ㎡당 평균가 1위) · 🆕 5년 이내 신축 · ⭐ 시세트래킹에 담은 단지 · 라벨에 마우스를 올리면(휴대폰은 누르면) 실거래·전고점·전저점</p>
+  </section>
+  <section class="panel">
+    <details id="cxmList">
+      <summary><b>지도에 나온 단지 목록 (<span id="cxmListN">0</span>)</b> <span class="hint" style="margin:0">— 펼치면 표 · 필터 ▾ · 엑셀</span></summary>
+      <div class="bar" style="margin-top:8px"><span class="grow"></span><button id="cxmExcel" class="mini">엑셀</button></div>
+      <div id="cxmCfBar" class="cfbar"></div>
+      <div class="tablewrap"><table id="cxmTable" class="hmtable"></table></div>
+      <p class="hint">줄을 누르면 지도에서 그 단지로 갑니다. 평형을 고르면 그 평형 기준, 아니면 거래가 가장 많은 평형 기준입니다. 전저점 = 전고점 이후 최저가.</p>
+    </details>
+  </section>
+</main>
+
+<main id="tab-home" class="tab" hidden>
+  <!-- ① 고르는 줄 (위에 고정) -->
+  <section class="panel hmcond" id="hmCondPanel">
+    <details id="hmCond" open>
+      <summary><span id="hmCondSum">조건</span> <span class="hmchg">바꾸기 ▾</span></summary>
+      <div class="hmrow">
+        <span class="hmk">거래</span>
+        <span class="seg" id="hmKind"><button data-k="sale" class="on">매매</button><button data-k="rent">전세</button></span>
+        <span class="hmk">월</span><select id="hmMonth"></select>
+        <span class="grow"></span>
+        <select id="hmPreset" title="저장한 조건 불러오기"><option value="">저장한 조건 ▾</option></select>
+        <button id="hmPresetDel" class="mini" title="고른 저장 조건 지우기" hidden>✕</button>
+        <button id="hmPresetSave" class="mini">⭐ 조건 저장</button>
+      </div>
+      <div class="hmrow">
+        <span class="hmk">지역</span>
+        <span id="hmChips" class="hmchips"></span>
+        <span class="hmaddwrap"><button id="hmAddReg" class="mini">+ 지역 추가 ▾</button>
+          <div id="hmRegPop" class="hmregpop" hidden></div></span>
+      </div>
+      <div class="hmrow">
+        <span class="hmk">평형</span>
+        <span class="seg" id="hmPy" title="여러 개 고를 수 있습니다"><button data-p="" class="on">전체</button><button data-p="s">소형</button><button data-p="59">59</button><button data-p="74">74</button><button data-p="84">84</button><button data-p="L">대형</button></span>
+      </div>
+      <div class="hmrow">
+        <span class="hmk">세대수</span>
+        <span class="seg" id="hmHh" title="단지 전체 세대수 기준"><button data-h="" class="on">전체</button><button data-h="300">300↑</button><button data-h="500">500↑</button><button data-h="1000">1,000↑</button><button data-h="2000">2,000↑</button></span>
+        <span class="hmhhin">직접 <input type="number" id="hmHhMin" min="0" step="50" placeholder="최소"> ~ <input type="number" id="hmHhMax" min="0" step="50" placeholder="최대"> 세대</span>
+        <span class="hmk">연식</span>
+        <span class="seg" id="hmAge"><button data-a="" class="on">전체</button><button data-a="5">5년 이내</button><button data-a="10">10년 이내</button><button data-a="15">15년 이내</button><button data-a="20+">20년 넘음</button></span>
+      </div>
+      <div class="hmrow">
+        <span class="hmk">보기</span>
+        <span class="seg" id="hmView"><button data-v="month" class="on">이달 거래된 단지만</button><button data-v="all">지역 전체 단지</button></span>
+        <label class="inline" id="hmYearsWrap" hidden>기간 <select id="hmYears"><option value="1">최근 1년</option><option value="2">최근 2년</option><option value="3">최근 3년</option></select></label>
+        <label class="inline"><input type="checkbox" id="hmLow"> 저층(1~3층) 빼기</label>
+        <label class="inline"><input type="checkbox" id="hmDirect"> 직거래 빼기</label>
+      </div>
+    </details>
+    <div id="hmLoad" class="hint hmload" hidden></div>
+  </section>
+
+  <!-- ③ 억대 막대 + ② 요약 -->
+  <section class="panel">
+    <div class="hmtop">
+      <div class="hmbars">
+        <div class="bar"><strong id="hmBarTitle">억대별 분포</strong><span class="grow"></span>
+          <select id="hmBarMetric" class="mini"><option value="n">단지 수</option><option value="t">거래 건수</option></select>
+          <button id="hmBandClear" class="mini" hidden>선택 풀기</button></div>
+        <div class="hmbarbox"><canvas id="hmBarChart" role="img" aria-label="억대별 단지 수 막대그래프"></canvas></div>
+        <p class="hint hmbarhint">막대(또는 아래 글자)를 누르면 그 억대를 고릅니다 · Ctrl 을 누른 채 누르면 여러 개 · 다시 누르면 해제</p>
+      </div>
+      <div class="hmsum" id="hmSum"></div>
+    </div>
+  </section>
+
+  <!-- ④ 평형별 신고가 -->
+  <section class="panel">
+    <div class="bar hmtitle"><select class="hmtb" data-t="band"></select> · <select class="hmtm"></select> <strong id="hmCardTitle">평형별 신고가</strong></div>
+    <div class="hmcards" id="hmCards"></div>
+  </section>
+
+  <!-- ⑤ 단지 표 -->
+  <section class="panel">
+    <div class="bar hmtitle"><select class="hmtb" data-t="band"></select> <select class="hmtk"><option value="sale">매매</option><option value="rent">전세</option></select> <select class="hmth" title="단지 전체 세대수"></select> <strong id="hmTblTitle">거래 단지</strong><span class="grow"></span></div>
+    <div class="hmtools">
+      <label class="inline">정렬 <select id="hmSort"><option value="drop">전고 대비 낮은 순</option><option value="pdesc">가격 높은 순</option><option value="pasc">가격 낮은 순</option><option value="cnt">거래 많은 순</option><option value="name">단지명</option></select></label>
+      <button id="hmOnlyHigh" class="mini" title="신고가 단지만 보기">🔴 신고가만</button>
+      <span class="grow"></span>
+      <label class="inline">담을 폴더 <select id="hmFolder"></select></label>
+      <button id="hmAddSel" class="mini">선택 단지 담기</button>
+      <button id="hmMapSel" class="mini">트래킹지도에서 보기</button>
+      <button id="hmExcel" class="mini">엑셀</button>
+    </div>
+    <div id="hmCfBar" class="cfbar"></div>
+    <div class="tablewrap tall"><table id="hmTable" class="hmtable"></table></div>
+    <div id="hmCardList" class="hmcardlist" hidden></div>
+    <p class="empty" id="hmEmpty" hidden></p>
+    <p class="hint">NEW 지난 방문 뒤 새로 신고 · 🔴 신고가 · 🔵 급락(직전 거래보다 10% 넘게 쌈) · ⭐ 내 단지(시세트래킹) · 저층 1~3층 · 직 직거래 · 🟠 이달 거래 있음 · 👑 대장 단지(같은 구 200세대 이상 중 최근 1년 ㎡당 평균 매매가 1위). 세대수는 단지 전체 세대수(K-apt) 기준이며, 세대수를 고르면 세대수를 모르는 단지는 빠집니다. 단지 이름을 누르면 실거래 조회, 건수 ▾ 를 누르면 그 달 거래가 펼쳐집니다.</p>
+  </section>
+
+  <!-- ⑥ 지역별 거래 현황 -->
+  <section class="panel">
+    <details id="hmRegDet">
+      <summary><strong id="hmRegTitle">지역별 거래 현황</strong> <span class="hint" style="margin:0">(펼치기)</span></summary>
+      <div class="tablewrap"><table id="hmRegTable"></table></div>
+    </details>
+  </section>
+</main>
+
+<main id="tab-search" class="tab" hidden>
+  <section class="panel filters findbar">
+    <label class="findlab">🔎 전국 단지 검색 <input type="search" id="findSearch" placeholder="단지 이름이나 별칭 (예: 헬리오, 평촌 래미안)" autocomplete="off"></label>
+    <span class="hint" style="margin:0">지역을 고르지 않아도 됩니다. 결과를 누르면 그 단지의 실거래가 바로 열립니다.</span>
+  </section>
+  <section class="panel filters">
+    <label>시/도 <select id="selSido"></select></label>
+    <label>시/군/구 <select id="selSgg"></select></label>
+    <label>읍/면/동 <select id="selDong"><option value="">전체</option></select></label>
+    <label>단지 <select id="selApt"><option value="">전체</option></select></label>
+    <label>조회기간
+      <select id="selPeriod">
+        <option value="1">최근 1년</option><option value="3">최근 3년</option>
+        <option value="5" selected>최근 5년</option><option value="10">최근 10년</option>
+        <option value="20">최근 20년</option>
+      </select>
+    </label>
+    <div class="checks">
+      <label><input type="checkbox" id="chkSale" checked> 매매</label>
+      <label><input type="checkbox" id="chkRent" checked> 전세</label>
+      <label title="가족 간 거래 등 직거래를 전고점·전저점 계산에서 제외합니다"><input type="checkbox" id="chkNoDirect" checked> 직거래 제외</label>
+    </div>
+    <button class="primary" id="btnSearch">조회</button>
+    <button id="btnGraph" title="단지를 고른 뒤 누르면 그 단지의 그래프를 바로 엽니다">단지 그래프 조회</button>
+    <button id="btnPin" title="자주 보는 지역을 위쪽에 고정합니다">📌 이 지역 핀</button>
+  </section>
+  <div class="pinbar chips" hidden></div>
+
+  <section class="panel" id="listPanel" hidden>
+    <div class="bar">
+      <strong id="listTitle"></strong>
+      <input type="search" id="listFilter" placeholder="단지명 검색">
+      <span class="grow"></span>
+      <button id="btnTradeSel" class="primary" title="체크한 단지의 매매·전세 실거래를 아래에서 기간 골라 봅니다">선택 단지 실거래 조회</button>
+      <button id="btnAddTrackSel">선택 단지 트래킹에 담기</button>
+      <button id="btnExcelList">엑셀 다운로드</button>
+    </div>
+    <p class="hint">전고점은 <b>2020년 1월 이후</b> 가장 비싼 실거래, 전저점은 <b>전고점 이후</b> 가장 싼 실거래(하락장 바닥)입니다. 행을 누르면 아래에 상세 내역이 열립니다. 엑셀은 체크한 단지만(체크가 없으면 목록 전체) 내려받습니다.</p>
+    <div class="tablewrap"><table id="listTable"></table></div>
+    <p class="hint" id="listNote"></p>
+  </section>
+
+  <section class="panel" id="tpSearch" hidden></section>
+
+  <section class="panel" id="briefPanel" hidden>
+    <div class="bar"><strong id="briefTitle">선택 단지 브리핑</strong><span class="grow"></span><button id="btnBriefClear">선택 모두 해제</button></div>
+    <p class="hint">목록에서 체크한 단지를 한 번에 요약해 보여 줍니다. 단지 이름을 누르면 아래에 그래프와 거래내역이 열립니다.</p>
+    <div class="briefgrid" id="briefGrid"></div>
+  </section>
+
+  <section class="panel" id="detailPanel" hidden>
+    <div class="bar">
+      <strong id="detailTitle"></strong>
+      <span class="grow"></span>
+      <button id="btnDetailMap">지도에서 위치 보기</button>
+      <span class="hint" id="detailAlias" style="margin:0"></span>
+      <button id="btnDetailAlias" title="줄임말·별명을 등록하면 그 이름으로도 검색됩니다">별칭</button>
+      <button id="btnDetailTrades" title="이 단지의 매매·전세 실거래를 기간 골라 봅니다">이 단지 실거래 조회</button>
+      <button id="btnDetailTrack">트래킹에 담기</button>
+    </div>
+    <div class="cards" id="detailCards"></div>
+    <div class="filters chartopts">
+      <label>평형 <select id="detArea"></select></label>
+      <label>빠른 기간
+        <select id="detRange">
+          <option value="0">조회기간 그대로</option><option value="1">최근 1년</option><option value="3">최근 3년</option>
+          <option value="5">최근 5년</option><option value="10">최근 10년</option><option value="20">전체 (20년)</option><option value="c">직접 지정</option>
+        </select>
+      </label>
+      <label>시작 월 <input type="month" id="detFrom"></label>
+      <label>끝 월 <input type="month" id="detTo"></label>
+      <label>표시 방식
+        <select id="detMode">
+          <option value="point">점</option><option value="line">선으로 잇기</option><option value="both">점 + 선</option>
+        </select>
+      </label>
+    </div>
+    <div class="chartbox"><canvas id="chart"></canvas></div>
+    <div class="tablewrap short"><table id="detailTable"></table></div>
+    <h3 class="sub">실거래 내려받기 — 평형·기간 선택 (최대 20년)</h3>
+    <div class="filters">
+      <label>평형 (여러 개 선택 가능)<span class="checks" id="dlAreas"></span></label>
+      <label>시작 월 <input type="month" id="dlFrom"></label>
+      <label>끝 월 <input type="month" id="dlTo"></label>
+      <div class="checks">
+        <label><input type="checkbox" id="dlSale" checked> 매매</label>
+        <label><input type="checkbox" id="dlRent" checked> 전세</label>
+      </div>
+      <label>파일 형식 <select id="dlFormat"><option value="xlsx">엑셀(.xlsx)</option><option value="csv">CSV</option></select></label>
+      <button class="primary" id="btnExcelDetail">다운로드</button>
+    </div>
+  </section>
+
+  <section class="panel empty" id="searchEmpty">지역을 고르고 <b>조회</b>를 누르세요.</section>
+</main>
+
+<!-- ═══════════════ 전수조사 ═══════════════ -->
+<main id="tab-survey" class="tab" hidden>
+  <div class="notice" id="svNotice" hidden></div>
+  <section class="panel">
+    <details id="svHistBox" open>
+      <summary><b>내 조사 기록</b> <span class="hint" style="margin:0" id="svHistCount"></span></summary>
+      <div class="filters" style="margin-top:12px">
+        <label>지역 <select id="svhRegion"><option value="">전체 지역</option></select></label>
+        <label>시작 달 <input type="month" id="svhFrom"></label>
+        <label>끝 달 <input type="month" id="svhTo"></label>
+        <span class="grow"></span>
+        <button id="btnSvhExcel">조사 기록 엑셀</button>
+      </div>
+      <div class="tablewrap short" style="margin-top:10px"><table id="svHist"></table></div>
+      <h3 class="sub">지난 조사와 비교</h3>
+      <div class="filters">
+        <label>지역 <select id="svcRegion"></select></label>
+        <label>동 <select id="svcDong"><option value="">구 전체</option></select></label>
+        <label>이전 달 <select id="svcA"></select></label>
+        <label>최근 달 <select id="svcB"></select></label>
+        <button class="primary" id="btnSvCompare">비교하기</button>
+        <button id="btnSvcExcel">비교 엑셀</button>
+      </div>
+      <div class="cards" id="svcCards" style="margin-top:12px"></div>
+      <div class="tablewrap short" hidden><table id="svcTable"></table></div>
+    </details>
+  </section>
+  <section class="panel filters">
+    <label>시/도 <select id="svSido"></select></label>
+    <label>시/군/구 <select id="svSgg"></select></label>
+    <button class="primary" id="btnSurvey">이 지역 모든 단지 불러오기</button>
+    <span class="sep"></span>
+    <label>기록할 달 <select id="svMonth"></select></label>
+    <label>새 달 <input type="month" id="svNewMonth"></label>
+    <button id="btnSvAddMonth">달 추가</button>
+  </section>
+  <section class="panel empty" id="svEmpty">지역을 고르고 <b>이 지역 모든 단지 불러오기</b>를 누르세요. 단지·평형이 표로 나오면 매매·전세 호가를 적고, 가격대로 좁혀 시세트래킹에 담을 수 있습니다.</section>
+  <div id="svBody" hidden>
+    <section class="panel filters">
+      <label>읍/면/동 <select id="svDong"><option value="">전체</option></select></label>
+      <div class="flab">평형
+        <details class="areabox" id="svAreaBox">
+          <summary id="svAreaSum">전체</summary>
+          <div class="areapick">
+            <div class="presets" style="margin-bottom:6px">
+              <button type="button" data-area-q="all">전체</button>
+              <button type="button" data-area-q="s">소형 (60㎡ 미만)</button>
+              <button type="button" data-area-q="m">중형 (60~85㎡)</button>
+              <button type="button" data-area-q="l">대형 (85㎡ 초과)</button>
+            </div>
+            <div class="presets" style="margin-bottom:6px" title="59 = 58~60.9㎡ · 74 = 72~76.9㎡ · 84 = 83~85.9㎡ (수집 버튼과 같은 묶음)">
+              <button type="button" data-area-q="59">59㎡대</button>
+              <button type="button" data-area-q="74">74㎡대</button>
+              <button type="button" data-area-q="84">84㎡대</button>
+              <button type="button" data-area-q="b3">59·74·84 모두</button>
+            </div>
+            <div id="svAreaList"></div>
+          </div>
+        </details>
+        <span class="row"><input type="number" id="svAreaMin" min="0" step="1" placeholder="최소"> ~ <input type="number" id="svAreaMax" min="0" step="1" placeholder="최대"> <select id="svAreaUnit"><option value="p">평</option><option value="m">㎡</option></select></span>
+      </div>
+      <label>단지명 <input type="search" id="svFind" placeholder="단지명 검색"></label>
+      <label>매매 가격대 (억)<span class="row"><input type="number" id="svMin" step="0.5" min="0" placeholder="최소"> ~ <input type="number" id="svMax" step="0.5" min="0" placeholder="최대"></span></label>
+      <label>준공 연도 <span class="row"><input type="number" id="svYear" placeholder="예: 2000"> 년 이후</span></label>
+      <div class="flab">세대수
+        <span class="row"><input type="number" id="svHouse" min="0" placeholder="최소"> ~ <input type="number" id="svHouseMax" min="0" placeholder="최대"> 세대</span>
+        <label class="inline"><input type="checkbox" id="svHouseNa"> 세대수 모르는 단지도 포함</label>
+      </div>
+      <label>종류 <select id="svKind"><option value="">전체</option><option value="A01">아파트</option><option value="A04">재건축</option><option value="B01">분양권</option></select></label>
+      <label>생활권 <select id="svZone"><option value="">전체</option></select></label>
+      <label>상태 <select id="svStatus"></select></label>
+      <div class="checks">
+        <label><input type="checkbox" id="svOnlyQuoted"> 호가 적은 단지만</label>
+        <label><input type="checkbox" id="svUnfilled"> 아직 안 적은 단지만</label>
+        <label><input type="checkbox" id="svCand"> 후보(★)만</label>
+        <label><input type="checkbox" id="svRecent" checked> 최근 3년 거래 있는 단지만</label>
+        <label id="svNvOnlyL" hidden title="네이버 단지 목록에 없는(연결 안 된) 실거래 단지는 숨김"><input type="checkbox" id="svNvOnly" checked> 네이버 단지만</label>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="bar">
+        <strong id="svTitle"></strong><span class="progress" id="svProgress"></span><span class="grow"></span>
+        <label class="inline">정렬 <select id="svSort">
+          <option value="name">단지명순</option><option value="price">매매 호가 높은 순</option><option value="priceAsc">매매 호가 낮은 순</option>
+          <option value="house">세대수 많은 순</option><option value="g">평수 큰 순</option><option value="gAsc">평수 작은 순</option>
+          <option value="gap">투자금(매-전) 작은 순</option><option value="year">신축순</option>
+          <option value="chg">전월 대비 변동 큰 순</option><option value="ask">호가-실거래 차이 큰 순</option><option value="zone">생활권별로 묶기</option>
+        </select></label>
+      </div>
+      <div class="hint" id="svNvInfo"></div>
+      <div class="bar">
+        <button id="btnSvInfo">단지 정보 펼치기</button>
+        <button id="btnSvSame" title="체크한 단지 중 아직 안 적은 곳에 바로 앞 기록을 그대로 넣습니다">지난 기록과 같음 (체크한 단지)</button>
+        <button id="btnSvOp" title="한판정리에 모아 둔 이 지역 호가를 빈칸에만 넣습니다 (미리보기 후)">🔄 한판정리 호가</button>
+        <button id="btnSvPaste">엑셀 붙여넣기</button>
+        <button id="btnSvNv" title="아틀라스 수집 버튼 [지역 호가] 결과 파일(.json 또는 .xlsx)">📥 네이버 시세 올리기</button><input type="file" id="svNvFile" accept=".json,.xlsx,application/json" hidden>
+        <button id="btnSvSeen" hidden>새 거래 확인했음</button>
+        <span class="grow"></span>
+        <button class="primary" id="btnSvTrack">선택 단지 시세트래킹에 담기</button>
+        
+        <button id="btnSvExcel">엑셀 다운로드</button>
+      </div>
+      <details class="help"><summary>도움말</summary>
+        <p class="hint">파란 제목 칸(<b>매매·전세·매물수</b>)에 직접 확인한 호가를 억 단위로 적습니다(예: 14.3). 여기서 적은 값은 시세트래킹과 함께 쓰이고, 위쪽 <b>내 조사 기록</b>에 동·달별로 쌓입니다.
+        가격대 좁히기와 매매 호가 정렬은 적어 둔 호가 기준이며, 호가가 없는 단지는 최근 실거래가 기준(<span class="star">실</span> 표시)입니다. 정렬은 고를 때 한 번 적용되고, 입력하는 동안에는 줄이 움직이지 않습니다.
+        ★ 표시 줄 = 시세트래킹에 담긴 단지, ☆ 버튼 = 후보로 표시. <b>단지 정보 펼치기</b>를 누르면 생활권·구조·방·화 칸이 나옵니다. <b>호가-실거래</b>는 적은 매매 호가에서 최근 매매 실거래가를 뺀 값입니다.</p>
+      </details>
+      <div id="svCfBar" class="cfbar"></div>
+      <div class="tablewrap"><table id="svTable"></table></div>
+      <p class="hint" id="svNote"></p>
+      <button id="btnSvMore" hidden>더 보기</button>
+      <details class="manage" style="margin-top:12px"><summary>백업 · 기기 사이 옮기기</summary>
+        <div class="mrow"><span class="mlabel">기기 사이 옮기기 · 백업</span>
+          <button data-vault="out">코드로 내보내기</button><button data-vault="in">코드 가져오기</button>
+          <button data-vault="full" class="primary" title="이 브라우저에 적어 둔 모든 값(시세트래킹·호가·그룹핑·지도 설정·KB·저장함 …)을 파일 하나로 저장합니다">🛡 전체 백업 저장</button><button data-vault="fullrestore">전체 백업 불러오기</button>
+          <button data-vault="file">백업 파일 저장</button><button data-vault="restore">백업 파일 불러오기</button>
+          <span class="bkinfo"></span></div>
+      </details>
+    </section>
+  </div>
+</main>
+
+<!-- ═══════════════ 시세트래킹 ═══════════════ -->
+<!-- ═══════════════ 앞마당 (지역 박스 판) — 화면은 js/yardmap.js 가 만듭니다 ═══════════════ -->
+<main id="tab-yardmap" class="tab" hidden></main>
+
+<!-- ═══════════════ 한판정리 (지역 × 억대 판) — 화면은 js/onepan.js 가 만듭니다 ═══════════════ -->
+<main id="tab-onepan" class="tab" hidden></main>
+<main id="tab-smap" class="tab" hidden></main>
+<!-- ═══════════════ 임장지도 (현장용 지도: 단지·학교·마트 표시, 선 그리기, GPX) — 화면은 js/imjangmap.js 가 만듭니다 ═══════════════ -->
+<main id="tab-imjangmap" class="tab" hidden></main>
+<main id="tab-onepage" class="tab" hidden></main>
+<main id="tab-cmp2" class="tab" hidden></main>
+
+<!-- ═══════════════ 1등뽑기 (구 앞마당 · 가격대별 1등 뽑기) — 화면은 js/yard.js 가 만듭니다 ═══════════════ -->
+<main id="tab-yard" class="tab" hidden></main>
+<main id="tab-alerts" class="tab" hidden></main>
+<main id="tab-alerts2" class="tab" hidden>
+  <section class="panel">
+    <div class="bar"><strong>📈 트래킹 단지 알림</strong><span class="hint" style="margin-left:8px">준비 중</span></div>
+    <p class="hint" style="line-height:1.8">시세트래킹에 담은 단지에 새 실거래가 신고되면 텔레그램으로 알려 주는 화면이 여기에 들어올 예정이에요 (메뉴 개편 4단계).<br>
+    지금 보유 단지 알림은 위 <b>🏠 보유 단지</b>에서 그대로 쓸 수 있어요.</p>
+  </section>
+</main>
+
+<main id="tab-tracking" class="tab" hidden>
+  <div class="notice" id="trkNotice" hidden></div>
+  <section class="panel">
+    <div class="foldbar"><div class="chips" id="trkFolders"></div><button id="btnTrkFoldAdd" title="단지를 찾아 이 폴더에 담는 칸을 펴고 접습니다"></button></div>
+    <div class="filters findbar" id="trkAddRow" style="margin-top:12px">
+      <label class="findlab">🔎 단지 검색해서 추가 <input type="search" id="trkFind" placeholder="단지 이름이나 별칭 (예: 헬리오, 평촌 래미안)" autocomplete="off"></label>
+      <label>평형 <select id="trkFindArea"></select></label>
+      <input type="number" id="trkFindCustom" min="1" step="0.01" placeholder="㎡ 예: 59" hidden style="width:110px" title="실거래가 없는 평형도 직접 입력해서 담을 수 있습니다">
+      <button class="primary" id="btnTrkFindAdd">이 폴더에 추가</button>
+      <button id="btnTrkFindTrades" title="시세트래킹에 담지 않고 이 단지의 매매·전세 실거래를 바로 봅니다">실거래 바로 보기</button>
+      <button id="btnTrkStage" title="지금 고른 단지·평형을 아래 대기 목록에 쌓아 둡니다 (여러 개 가능)">목록에 담기</button>
+    </div>
+    <div class="filters" id="trkStageRow" style="margin-top:6px" hidden><span class="hint" style="margin:0">대기 목록:</span><span id="trkStaged"></span><button class="primary" id="btnTrkStageAll" disabled>대기 0개 한꺼번에 추가</button></div>
+  </section>
+  <section class="panel">
+    <div class="filters trkbar">
+      <label>기록할 달 <input type="month" id="trkNewMonth"></label>
+      <button class="primary" id="btnTrkAddMonth">시세 추가</button>
+      <button id="btnTrkLoad" title="표에서 체크한 단지가 있으면 그 단지만, 없으면 지금 보이는 범위 전체의 최근 실거래를 불러옵니다">실거래 불러오기</button>
+      <span class="sep"></span>
+      <label>지역 <select id="trkRegion"><option value="">전체</option></select></label>
+      <label title="최신 매매 호가(없으면 최근 실거래) 기준. 호가가 바뀌면 자동으로 옮겨집니다">금액대 <select id="trkBand"><option value="">전체</option></select></label>
+      <label>보기 <select id="trkShow">
+          <option value="">전체</option><option value="empty">최신 달 아직 안 적은 단지</option><option value="down">매매 호가 내린 단지</option>
+          <option value="rentup">전세 호가 오른 단지</option><option value="new">새 실거래 있는 단지</option><option value="gap">호가-실거래 차이 10% 이상</option>
+        </select></label>
+      <label>정렬 <select id="trkSort">
+          <option value="">담은 순</option><option value="price">매매 호가 높은 순</option><option value="up">전월 대비 상승 큰 순</option>
+          <option value="down">전월 대비 하락 큰 순</option><option value="diff">호가-실거래 차이 큰 순</option><option value="gappct">호가-실거래 차이(%) 큰 순</option><option value="name">단지명순</option>
+        </select></label>
+      <button id="btnTrkFoldInfo" title="세대수 · 평형 · 구조 · 방 · 화장실로 거르는 칸을 펴고 접습니다"></button>
+      <span class="grow"></span>
+      <button id="btnTrkDrawer" title="점검 · 동기화 · 폴더 · 백업 · 내려받기">🧰 도구</button>
+    </div>
+    <div class="filters trkinfo" id="trkInfoRow"><span class="hint" style="margin:0">단지 조건</span>
+      <label>세대수 <select id="trkHH"><option value="">전체</option></select></label>
+      <label>평형 <select id="trkPy"><option value="">전체</option></select></label>
+      <label>구조 <select id="trkSt"><option value="">전체</option></select></label>
+      <label>방 <select id="trkRm"><option value="">전체</option></select></label>
+      <label>화 <select id="trkBa"><option value="">전체</option></select></label></div>
+    <div class="bar">
+      <button id="btnTrkInfo">단지 정보 펼치기</button>
+      <button id="btnTrkCard">카드로 입력</button>
+      <button id="btnTrkOp" title="한판정리에 모아 둔 호가를 빈칸에만 넣습니다 (미리보기 후)">🔄 한판정리 호가 가져오기</button>
+      <span class="progress" id="trkProgress"></span>
+      <span class="grow"></span>
+      <button id="btnTrkGoTrades" hidden title="표 아래의 실거래 조회 결과로 이동">▼ 실거래 결과 보기</button>
+    </div>
+    <div class="selbar" id="trkSelBar" hidden>
+      <div class="selrow">
+        <b id="trkSelCount">0개</b><span class="hint" style="margin:0">선택</span>
+        <button id="btnTpBulk">✎ 일괄 편집</button>
+        <button id="btnTrkTrades" class="primary" title="체크한 단지의 매매·전세 실거래를 표 아래에서 기간 골라 봅니다">실거래 조회</button>
+        <button id="btnTpHist">호가 이력</button>
+        <button id="btnTpSim" title="체크한 첫 단지와 가격·평형·연식·세대수가 비슷한 단지를 찾습니다">비슷한 단지 찾기</button>
+        <button id="btnTrkSame" title="최신 달이 비어 있는 단지에 바로 앞 기록을 그대로 넣습니다">지난 기록과 같음</button>
+        <span class="sep"></span>
+        <label>폴더 <select id="trkMoveTo"></select></label><button id="btnTrkAddTo" title="지금 폴더에도 두고 이 폴더에도 담습니다">이 폴더에도 담기</button><button id="btnTrkMove">이 폴더로 옮기기</button><button id="btnTrkOut">지금 폴더에서 빼기</button>
+        <span class="sep"></span>
+        <button class="danger" id="btnTrkDelete">삭제</button>
+        <button id="btnTrkSelNone" title="체크를 모두 풉니다">✕ 선택 해제</button>
+      </div>
+      <div class="selrow" id="tpBulk" hidden>
+        <label>생활권 <input id="tpZone" placeholder="(바꾸지 않음)" style="width:130px"></label>
+        <label>메모 뒤에 덧붙이기 <input id="tpMemo" placeholder="(없음)" style="width:150px"></label>
+        <button class="primary" id="btnTpApply">체크한 단지에 적용</button><span class="hint" id="tpApplyInfo" style="margin:0"></span>
+      </div>
+    </div>
+    <p class="empty" id="trkNoMonth" hidden>아직 기록한 달이 없습니다. 위에서 달을 고르고 <b>시세 추가</b>를 눌러 가격 칸을 만드세요.</p>
+    <div id="trkCfBar" class="cfbar"></div>
+    <div id="trkCards" hidden></div>
+    <div class="tablewrap"><table id="trkTable"></table></div>
+    <details class="help"><summary>도움말</summary>
+      <p class="hint"><b>시세 추가</b>를 누르면 그 달의 칸 묶음이 맨 앞에 생기고, 예전 기록은 오른쪽으로 밀려 계속 남습니다.
+      파란 제목 칸(<b>매매·전세·개수</b>)에는 직접 확인한 가격을 억 단위로 적습니다. 예: 14억 3천만 원 → <b>14.3</b>.
+      <b>전고점·전저점</b>은 실거래(직거래 제외)로 자동 기입되며(전고점 = 2020년 이후 최고가, 전저점 = 전고점 이후 최저가), 칸을 눌러 고칠 수 있고 지우면 자동값으로 돌아갑니다.
+      하락률·상승률은 가장 최근에 적은 매매가 기준이며, 적지 않았으면 최근 실거래가 기준입니다. <b>호가-실거래</b>는 적은 매매 호가에서 최근 매매 실거래가를 뺀 값입니다.
+      <b>단지 정보 펼치기</b>를 누르면 생활권·세대수·구조·방·화·링크 칸이 나옵니다. 단지명에 마우스를 올리면 담긴 폴더가 보입니다.
+      기록은 이 기기에 저장되고, 위쪽 ☁ 에서 Google 로그인을 해 두면 다른 기기와 저절로 맞춰집니다.</p>
+    </details>
+    <p class="empty" id="trkEmpty">담아 둔 단지가 없습니다. 위의 단지 검색이나 [실거래 조회]·[전수조사]에서 <b>트래킹에 담기</b>를 누르세요.</p>
+  </section>
+  <section class="panel" id="tpTrack" hidden></section>
+  <aside class="drawer" id="trkDrawer" hidden>
+    <div class="drawhead"><strong>🧰 도구</strong><span class="grow"></span><button id="btnTrkDrawerClose">닫기 ✕</button></div>
+    <div class="drawsec"><h4>점검</h4>
+      <button id="btnTpCheck">전수조사 중복·누락 점검</button>
+      <button id="btnTpGap">호가-실거래 10%↑ 단지만 보기</button></div>
+    <div class="drawsec" id="trkPlus"><h4>기기 동기화 (PC ↔ 휴대폰)</h4></div>
+    <div class="drawsec" id="trkManage"><h4>폴더 관리</h4>
+      <button id="btnFolderNew">＋ 새 폴더</button><button id="btnFolderClean" title="단지가 하나도 없는 폴더를 한꺼번에 지웁니다 (기본 폴더는 남김)">빈 폴더 한 번에 정리</button>
+      <button id="btnFolderRename" hidden></button><button id="btnFolderDelete" hidden></button>
+      <div class="tablewrap" style="width:100%;max-height:340px"><table class="grid" id="tpFolders"></table></div>
+      <span class="hint" style="margin:0;width:100%">📌 고정한 폴더는 칩 줄 맨 앞에 늘 보입니다. 칩이 한 줄을 넘으면 나머지는 [폴더 더보기] 목록으로 들어갑니다.</span></div>
+    <div class="drawsec"><h4>백업 · 기기 사이 옮기기</h4>
+      <button data-vault="out">코드로 내보내기</button><button data-vault="in">코드 가져오기</button>
+          <button data-vault="full" class="primary" title="이 브라우저에 적어 둔 모든 값(시세트래킹·호가·그룹핑·지도 설정·KB·저장함 …)을 파일 하나로 저장합니다">🛡 전체 백업 저장</button><button data-vault="fullrestore">전체 백업 불러오기</button>
+          <button data-vault="file">백업 파일 저장</button><button data-vault="restore">백업 파일 불러오기</button>
+          <span class="bkinfo"></span></div>
+    <div class="drawsec"><h4>내려받기</h4>
+      <button id="btnTrkExcel">표 엑셀 다운로드</button>
+      <select id="trkFormat"><option value="xlsx">엑셀(.xlsx)</option><option value="csv">CSV</option></select><button id="btnTrkTradesDl">실거래 내역 다운로드</button></div>
+  </aside>
+</main>
+
+<!-- ═══════════════ 2-1. 단지 비교 ═══════════════ -->
+<main id="tab-compare" class="tab" hidden>
+  <section class="panel filters findbar">
+    <label class="findlab">🔎 전국 단지 검색 <input type="search" id="cmpNat" placeholder="단지 이름이나 별칭 (예: 헬리오, 평촌 래미안)" autocomplete="off"></label>
+    <label>넣을 칸 <select id="cmpNatSlot"><option value="auto">비어 있는 칸 자동</option><option value="0">단지 A</option><option value="1">단지 B</option><option value="2">단지 C</option><option value="3">단지 D</option></select></label>
+  </section>
+  <section class="panel">
+    <div class="slot" data-slot="0">
+      <strong class="sale">단지 A</strong>
+      <label>시/도 <select class="cSido"></select></label>
+      <label>시/군/구 <select class="cSgg"></select></label>
+      <label>단지 검색 <input class="cFind" type="search" placeholder="단지명 일부"></label>
+      <label>단지 <select class="cApt"></select></label>
+      <label>평형 <select class="cArea"></select></label>
+    </div>
+    <div class="slot" data-slot="1">
+      <strong class="rent">단지 B</strong>
+      <label>시/도 <select class="cSido"></select></label>
+      <label>시/군/구 <select class="cSgg"></select></label>
+      <label>단지 검색 <input class="cFind" type="search" placeholder="단지명 일부"></label>
+      <label>단지 <select class="cApt"></select></label>
+      <label>평형 <select class="cArea"></select></label>
+    </div>
+    <details id="cmpMore"><summary><b>단지 C · D 더 고르기</b> <span class="hint" style="margin:0">— 최대 4개까지 비교</span></summary>
+    <div class="slot" data-slot="2">
+      <strong class="c3">단지 C</strong>
+      <label>시/도 <select class="cSido"></select></label>
+      <label>시/군/구 <select class="cSgg"></select></label>
+      <label>단지 검색 <input class="cFind" type="search" placeholder="단지명 일부"></label>
+      <label>단지 <select class="cApt"></select></label>
+      <label>평형 <select class="cArea"></select></label>
+    </div>
+    <div class="slot" data-slot="3">
+      <strong class="c4">단지 D</strong>
+      <label>시/도 <select class="cSido"></select></label>
+      <label>시/군/구 <select class="cSgg"></select></label>
+      <label>단지 검색 <input class="cFind" type="search" placeholder="단지명 일부"></label>
+      <label>단지 <select class="cApt"></select></label>
+      <label>평형 <select class="cArea"></select></label>
+    </div>
+    </details>
+    <div class="filters" style="margin-top:12px">
+      <div class="presets" id="cmpPresets">
+        <button data-y="1">최근 1년</button><button data-y="3">3년</button><button data-y="5" class="on">5년</button><button data-y="20">전체</button>
+      </div>
+      <label>시작일 <input type="date" id="cmpFrom"></label>
+      <label>종료일 <input type="date" id="cmpTo"></label>
+      <label>구분 <select id="cmpKind"><option value="sale">매매</option><option value="rent">전세</option></select></label>
+      <label>표시 방식 <select id="cmpMode"><option value="month">월평균 선</option><option value="both">월평균 선 + 실거래 점</option><option value="point">실거래 점</option></select></label>
+      <button class="primary" id="btnCompare">비교하기</button>
+    </div>
+  </section>
+  <section class="panel">
+    <details id="cmpOptBox">
+      <summary><b>표시 항목 고르기</b> <span class="hint" style="margin:0">— 체크를 끄면 그 항목이 화면에서 빠집니다. 선택은 저장됩니다.</span></summary>
+      <div class="optgrid" id="cmpOpts"></div>
+    </details>
+  </section>
+  <section class="panel empty" id="cmpEmpty">단지를 고르고 <b>비교하기</b>를 누르세요. 한 단지만 골라도 되고, 최대 4개(A~D)까지 됩니다.</section>
+  <div id="cmpBody" hidden>
+    <section class="panel">
+      <div class="cards" id="cmpCards"></div>
+    </section>
+    <section class="panel" data-opt="map">
+      <h3 class="sub first">위치와 역 직선거리</h3>
+      <div class="chks" id="cmpStations"></div>
+      <p class="hint">직선거리를 잴 역을 체크하세요 (여러 개 가능). 목록에 없는 역은 위쪽 [🚇 역 관리]에서 추가합니다. [길찾기]를 누르면 카카오맵 길찾기 화면이 새 창으로 열려 대중교통·자동차 소요시간을 볼 수 있습니다.</p>
+      <div class="tablewrap short"><table id="cmpStTable" class="cmp" data-title="역 직선거리"></table></div>
+      <div class="kmap" id="cmpMap"><p class="empty" id="cmpMapMsg"></p></div>
+      <div class="cards" id="cmpDist" style="margin-top:10px"></div>
+    </section>
+    <section class="panel">
+      <div class="chartbox tall"><canvas id="cmpChart"></canvas></div>
+    </section>
+    <section class="panel" data-opt="quote">
+      <h3 class="sub first">호가 흐름과 투자금 <span class="hint">— 시세트래킹·전수조사에 적어 둔 값</span></h3>
+      <div class="tablewrap"><table id="cmpQuote" class="cmp"></table></div>
+    </section>
+    <section class="panel" data-opt="ret">
+      <h3 class="sub first">수익률 표 <span class="hint">— 월평균 실거래가 기준</span></h3>
+      <div class="tablewrap"><table id="cmpRet" class="cmp"></table></div>
+    </section>
+    <section class="panel" data-opt="basic">
+      <h3 class="sub first">기본 비교표</h3>
+      <div class="tablewrap"><table id="cmpTable" class="cmp"></table></div>
+      <p class="hint" id="cmpNote"></p>
+    </section>
+    <section class="panel" data-opt="monthly">
+      <h3 class="sub first">월별 실거래 비교표 <span class="hint">— 일자 · 금액 · 층</span></h3>
+      <div class="tablewrap short"><table id="cmpMonthly" class="cmp monthly"></table></div>
+    </section>
+  </div>
+</main>
+
+<!-- ═══════════════ 2-2. 비교 평가 (수도권 · 지방) ═══════════════ -->
+<main id="tab-eval" class="tab" hidden>
+  <section class="panel filters findbar">
+    <label class="findlab">🔎 전국 단지 검색 <input type="search" id="evNat" placeholder="단지 이름이나 별칭 (고르면 열이 추가됩니다)" autocomplete="off"></label>
+    <span class="hint" style="margin:0">최대 4개. 모두 수도권이면 수도권 기준, 모두 지방이면 지방 기준으로 자동 정해집니다.</span>
+  </section>
+  <section class="panel filters">
+    <div class="presets" id="evMode"><button data-m="auto" class="on">자동</button><button data-m="metro">수도권 기준</button><button data-m="local">지방 기준</button></div>
+    <span class="hint" id="evModeNote" style="margin:0"></span>
+    <span class="grow"></span>
+    <label>새 항목 적용 <select id="evAddScope"><option value="both">공통</option><option value="metro">수도권만</option><option value="local">지방만</option></select></label>
+    <button id="evAddRow">+ 항목 추가</button>
+    <button id="evReset" class="danger">표 비우기</button>
+  </section>
+  <section class="panel empty" id="evEmpty">위 검색창에서 단지를 고르면 열이 추가됩니다. 입지·교통·학군·환경 값은 단지 비교·입지 분석 탭과 같은 값을 씁니다. 자동으로 채운 값은 <b>✎</b>로 고치면 📌 고정됩니다.</section>
+  <section class="panel">
+    <div class="tablewrap"><table id="evTable" class="cmp loc"></table></div>
+    <p class="hint">✎ 자동 값을 고치면 📌이 붙고, 📌을 누르면 자동 값으로 돌아갑니다. 항목 이름은 이름 칸을 눌러 바꿉니다. 교통 시간은 직선거리로 계산한 <b>추정치</b>이며, 실제 대중교통 시간은 직접 적어 주세요.</p>
+  </section>
+  <section class="panel" id="evUserTables"></section>
+</main>
+
+<!-- ═══════════════ 3. 시세그룹핑 ═══════════════ -->
+<main id="tab-grouping" class="tab" hidden>
+  <section class="panel filters">
+    <label>그룹핑 표 <select id="grpBoard"></select></label>
+    <button id="btnGrpNew">새 표</button>
+    <button id="btnGrpRename">이름 변경</button>
+    <button class="danger" id="btnGrpDelete">표 삭제</button>
+    <span class="grow"></span>
+    <button id="btnGrpAuto">트래킹 단지 자동 배치</button>
+    <span class="sep"></span>
+    <label>전수조사 지역 <select id="grpSvRegion"></select></label>
+    <label>세로 칸(생활권) 기준 <select id="grpSvZone"><option value="zone">적어 둔 생활권 (없으면 동)</option><option value="dong">읍/면/동</option><option value="sgg">시/군/구</option></select></label>
+    <button id="btnGrpAutoSv" title="전수조사에 매매 호가를 적은 단지를, 가장 최근 매매 호가에 맞는 가격대 칸에 넣습니다">전수조사 단지 자동 배치</button>
+    <button id="btnGrpExcel">엑셀 다운로드</button>
+  </section>
+  <section class="panel filters">
+    <label>생활권(가로) <input id="grpZoneName" placeholder="예: 평촌, 범계, 인덕원"></label>
+    <button id="btnGrpAddZone">생활권 추가</button>
+    <span class="sep"></span>
+    <label>가격대(세로)
+      <span class="row"><input id="grpMin" type="number" value="3" min="0" step="0.5"> 억 ~
+      <input id="grpMax" type="number" value="15" min="1" step="0.5"> 억, 간격
+      <input id="grpStep" type="number" value="1" min="0.5" step="0.5"> 억</span>
+    </label>
+    <button id="btnGrpBands">가격대 만들기</button>
+  </section>
+  <section class="panel">
+    <div class="filters">
+      <label class="findlab">🔎 전국 단지 검색 <input type="search" id="grpFind" placeholder="단지 이름이나 별칭" autocomplete="off"></label>
+      <span class="sep"></span>
+      <label>시/도 <select id="grpSido"></select></label>
+      <label>시/군/구 <select id="grpSgg"></select></label>
+      <label>단지 검색 <input id="grpSearch" type="search" placeholder="단지명 또는 동 이름"></label>
+      <label>넣을 생활권 <select id="grpTargetZone"></select></label>
+    </div>
+    <p class="hint">단지명을 입력하면 아래에 결과가 나옵니다. 결과를 누르면 선택한 생활권의 <b>최근 매매 실거래가에 맞는 가격대 칸</b>에 자동으로 들어갑니다.</p>
+    <div class="results" id="grpResults"></div>
+    <div class="filters" style="margin-top:10px">
+      <label class="findlab">➕ 단지 직접 추가 <input type="search" id="grpAddFind" placeholder="단지명 검색 후 고르기" autocomplete="off"></label>
+      <label>평형 <select id="grpAddArea"><option value="">단지를 먼저 고르세요</option></select></label>
+      <button id="btnGrpAddDirect" class="primary" disabled>넣을 생활권 칸에 추가</button>
+      <span class="hint" id="grpAddHint" style="margin:0">검색 결과에 없는 단지도 고를 수 있습니다. 최근 5년 매매 실거래가로 넣고, 거래가 없으면 가격을 직접 입력합니다.</span>
+    </div>
+  </section>
+  <section class="panel">
+    <p class="hint">칸을 눌러 단지를 직접 적을 수 있습니다(한 줄에 한 단지). 생활권 이름은 머리칸을 눌러 수정, × 로 삭제합니다.
+      <b>자동 배치</b>는 시세트래킹에서 "생활권"을 적어 둔 단지를 최근 매매가에 맞는 칸에 넣어 줍니다.</p>
+    <div class="tablewrap"><table id="grpTable" class="grid"></table></div>
+  </section>
+  <section class="panel">
+    <div class="bar"><strong>자동 묶기 (다차원)</strong> <span class="hint" style="margin:0">— 시세트래킹 단지를 고른 두 기준으로 자동으로 나눠 봅니다</span></div>
+    <div class="filters">
+      <label>폴더 <select id="pvFolder"></select></label>
+      <label>세로 기준 <select id="pvRow"></select></label>
+      <label>가로 기준 <select id="pvCol"></select></label>
+      <label>칸에 보일 값 <select id="pvShow"><option value="price">매매가</option><option value="ratio">전세가율</option><option value="gap">갭 (매-전)</option></select></label>
+      <label title="과거 가격과 견주어 칸 안에 변화를 표시합니다">시점 비교 <select id="pvCmp"><option value="0">비교 안 함</option><option value="3">3개월 전과 비교</option><option value="6">6개월 전과 비교</option><option value="12">1년 전과 비교</option></select></label>
+      <button id="btnPvExcel">엑셀 다운로드</button><button id="btnPvPng" title="지금 보이는 표를 그림 파일로 저장">그림(PNG) 저장</button><button id="btnPvPdf" title="인쇄 창이 열리면 대상을 PDF로 저장 으로 고르세요">PDF 저장</button>
+    </div>
+    <div class="filters">
+      <label class="findlab">🔎 단지 직접 추가 <input type="search" id="pvAddFind" placeholder="단지명 (시세·실거래가 없어도 됨)" autocomplete="off"></label>
+      <label>평형 <select id="pvAddArea"></select></label>
+      <label>가격 (억, 비우면 최근 실거래) <input type="number" id="pvAddPrice" step="0.1" min="0" style="width:90px"></label>
+      <label>세로칸 <select id="pvAddRow"></select></label>
+      <label>가로칸 <select id="pvAddCol"></select></label>
+      <button id="btnPvAdd" disabled>표에 추가</button>
+    </div>
+    <div class="filters">
+      <button id="btnPvAddRow">＋ 세로칸 추가</button><button id="btnPvAddCol">＋ 가로칸 추가</button>
+      <label class="inline">칸 너비 <input type="range" id="pvW" min="110" max="420" step="10" style="width:130px"> <b id="pvWV" style="min-width:48px"></b></label>
+      <label class="inline">칸 높이 <input type="range" id="pvH" min="0" max="400" step="20" style="width:130px"> <b id="pvHV" style="min-width:40px"></b></label>
+      <button id="btnPvSize">기본 크기</button>
+      <button id="btnPvUnfix" title="직접 고친 가격·칸을 모두 자동 값으로">📌 고정 풀기</button>
+      <button id="btnPvRestore">뺀 단지 되살리기</button>
+      <span class="hint" id="pvInfo" style="margin:0"></span>
+    </div>
+    <p class="hint">단지를 <b>끌어서</b> 다른 칸에 놓거나 <b>✎</b> 로 가격·칸을 고칠 수 있습니다. 고친 값은 📌 고정되어 자동 값이 바뀌어도 유지됩니다. <b>✕</b> 는 이 표에서만 뺍니다(시세트래킹 원본은 그대로).</p>
+    <div class="tablewrap"><table id="pvTable" class="grid pivot"></table></div>
+    <div id="pvPop" class="colpop" hidden style="width:250px"></div>
+  </section>
+</main>
+
+<!-- ═══════════════ 입지 분석 (카카오맵) ═══════════════ -->
+<main id="tab-infra" class="tab" hidden>
+  <section class="panel filters findbar">
+    <label class="findlab">🔎 전국 단지 검색 <input type="search" id="inNat" placeholder="단지 이름이나 별칭" autocomplete="off"></label>
+    <span class="hint" style="margin:0">시/도·시/군/구를 몰라도 됩니다. 고르면 바로 분석합니다.</span>
+  </section>
+  <section class="panel filters">
+    <label>시/도 <select id="inSido"></select></label>
+    <label>시/군/구 <select id="inSgg"></select></label>
+    <label>단지 검색 <input id="inFind" type="search" placeholder="단지명 일부"></label>
+    <label>단지 <select id="inApt"></select></label>
+    <button class="primary" id="btnInfra">분석하기</button>
+  </section>
+  <section class="panel empty" id="inEmpty">단지를 고르고 <b>분석하기</b>를 누르세요. 반경 500m·1km 안의 지하철·학교·마트·병원·학원 수, 3대 업무지구까지 거리, 로드뷰, 가장 가까운 초등학교를 보여 줍니다.</section>
+  <div id="inBody" hidden>
+    <section class="panel">
+      <div class="bar">
+        <strong id="inTitle"></strong><span class="grow"></span>
+        <div class="presets" id="inView">
+          <button data-v="infra" class="on">① 인프라 반경</button>
+          <button data-v="hubs">② 업무지구 거리</button>
+          <button data-v="school">④ 초등학교 통학로</button>
         </div>
+        <button id="inHybrid">위성 지도</button>
+        <button id="inRvLayer">로드뷰 도로 표시</button>
       </div>
-    </header>
+      <p class="hint">③ 지도를 누르면 아래 로드뷰가 그 위치로 이동합니다. 파란 선(로드뷰 도로 표시)이 있는 길에서만 로드뷰가 나옵니다.</p>
+      <div class="split">
+        <div class="kmap" id="inMap"></div>
+        <div class="kmap" id="inRoad"><p class="empty" id="inRoadMsg">로드뷰를 불러오는 중…</p></div>
+      </div>
+    </section>
+    <section class="panel" id="inLocPanel">
+      <div class="bar"><strong>입지 정리 — 교통 · 학군 · 환경 · 호재</strong><span class="grow"></span>
+        <button id="inToCmp" class="primary">📋 비교표에서 입지 정리 보기</button></div>
+      <p class="hint" style="margin:6px 0 0">입지 정리표는 [비교] 탭의 <b>비교표</b>로 합쳤어요. 단추를 누르면 이 단지가 비교표(입지 비교 양식)에 들어가고, 다른 단지와 나란히 놓고 볼 수도 있어요.</p>
+    </section>
+    <section class="panel" id="inInfraPanel">
+      <div class="bar"><strong>① 인프라 점수표</strong><span class="hint" style="margin:0">— 500m ≈ 도보 7분, 1km ≈ 도보 15분</span></div>
+      <div class="cards" id="inScore"></div>
+      <div class="tablewrap"><table id="inTable"></table></div>
+    </section>
+    <section class="panel">
+      <div class="bar"><strong>② 3대 업무지구 직선거리</strong></div>
+      <div class="cards" id="inHubs"></div>
+    </section>
+    <section class="panel">
+      <div class="bar"><strong>④ 가장 가까운 초등학교</strong></div>
+      <div class="cards" id="inSchool"></div>
+      <p class="hint">큰길 횡단 여부는 자동 판정이 아닙니다. [④ 초등학교 통학로]를 누른 뒤 위성 지도와 로드뷰로 직접 확인하세요.</p>
+    </section>
+  </div>
+</main>
 
-    <nav class="tabs" id="tabs"></nav>
-
-    <div class="regionbar hidden" id="regionbar">
-      <label>지역 <select id="region"></select></label>
-      <label class="chk"><input type="checkbox" id="inc-all" checked> 지역 무관 카드도 보기</label>
+<!-- ═══════════════ 3D (브이월드 3D 지도 + 카카오 로드뷰) — js/view3d.js, 3d.html ═══════════════ -->
+<main id="tab-v3d" class="tab" hidden>
+  <section class="panel filters findbar">
+    <label class="findlab">🔎 전국 단지 검색 <input type="search" id="v3Find" placeholder="단지 이름이나 별칭" autocomplete="off"></label>
+    <span class="hint" style="margin:0">고르면 그 단지로 3D 지도가 이동합니다. 단지 지도·단지 비교의 [3D] 버튼으로도 열 수 있습니다.</span>
+  </section>
+  <div class="chips v3-recent" id="v3Recent"></div>
+  <section class="panel" id="v3Body">
+    <div class="bar">
+      <strong id="v3Title">단지를 검색해 고르세요</strong><span class="grow"></span>
+      <div class="presets" id="v3Views"><button data-v="top">위에서</button><button data-v="tilt">비스듬히</button><button data-v="eye">눈높이</button></div>
+      <button id="v3Left" title="왼쪽으로 45° 돌기">⟲</button><button id="v3Right" title="오른쪽으로 45° 돌기">⟳</button><button id="v3North" title="북쪽이 위로 오게">N</button>
+      <button id="v3Spin">🔄 자동 회전</button>
+      <button id="v3Build" title="건물을 숨기면 언덕·경사가 잘 보입니다">🏢 건물 숨기기</button>
     </div>
+    <div class="bar">
+      <button id="v3Shot" class="primary">📷 화면 저장</button>
+      <button id="v3Fix" title="단지 위치가 틀렸을 때 3D 지도에서 직접 찍어 고칩니다">📍 위치 고치기</button>
+      <button id="v3Unfix" hidden title="직접 고친 위치를 지우고 원래 위치로">원래 위치로</button>
+      <button id="v3Naver">네이버 부동산</button>
+      <button id="v3Vworld" title="일조·조망 분석은 브이월드 사이트에서 할 수 있습니다">브이월드에서 열기</button>
+      <span class="grow"></span>
+      <span class="hint" style="margin:0">로드뷰</span>
+      <div class="presets" id="v3Split"><button data-s="0">숨기기</button><button data-s="7">좁게</button><button data-s="5">반반</button></div>
+      <button id="v3Reload" class="mini" title="3D 지도가 멈췄을 때 다시 불러오기">↻ 3D 다시 불러오기</button>
+    </div>
+    <p class="hint v3-note" id="v3Note"></p>
+    <div class="v3-split" id="v3Split2" data-split="7">
+      <div class="v3-map" id="v3Map"><div class="v3-cover" id="v3Cover" hidden></div></div>
+      <div class="kmap v3-road" id="v3Road"><p class="empty" id="v3RoadMsg">단지를 고르면 로드뷰가 나옵니다.</p></div>
+    </div>
+    <p class="hint">마우스: 왼쪽 끌기 = 이동 · 오른쪽 끌기(또는 휠) = 확대·축소 · Ctrl+왼쪽 끌기(또는 휠 누르고 끌기) = 기울이기·돌리기. 3D 건물 높이와 신축 여부는 실제와 다를 수 있으니 <b>참고용</b>으로만 보세요. 지방·외곽은 건물이 흰 상자로 보입니다.</p>
+  </section>
+</main>
 
-    <div id="banner"></div>
-    <main id="content"></main>
+<!-- ═══════════════ 위성지도 (브이월드 위성영상 · 고화질 저장) — js/satview.js, satellite.html ═══════════════ -->
+<main id="tab-sat" class="tab" hidden>
+  <div id="satHost"></div>
+</main>
 
-    <button id="fab" class="fab owner-only" aria-label="빠른 메모">⚡</button>
+<!-- ═══════════════ 단지 수 (지역별 조건에 맞는 단지 수 세기) — js/count.js, data/count.json ═══════════════ -->
+<main id="tab-count" class="tab" hidden></main>
+
+<!-- ═══════════════ 4. 지역 동향 ═══════════════ -->
+<main id="tab-trends" class="tab" hidden>
+  <section class="panel filters">
+    <label>시/도 <select id="trSido"></select></label>
+    <label>시/군/구 <select id="trSgg"></select></label>
+    <label>평형대
+      <select id="trSize">
+        <option value="all">전체</option><option value="p59">전용 59㎡대 (24~26평)</option><option value="p84">전용 84㎡대 (32~35평)</option><option value="p114">전용 100㎡ 이상 대형</option><option value="s">소형 (전용 60㎡ 미만)</option>
+        <option value="m" selected>중형 (전용 60~85㎡)</option><option value="l">대형 (전용 85㎡ 초과)</option>
+      </select>
+    </label>
+    <label>최근 기간
+      <select id="trDays">
+        <option value="1">최근 1개월</option><option value="3" selected>최근 3개월</option><option value="6">최근 6개월</option>
+      </select>
+    </label>
+    <button class="primary" id="btnTrends">보기</button>
+    <span class="grow"></span>
+    <button id="btnTrendsExcel">엑셀 다운로드</button>
+  </section>
+  <section class="panel empty" id="trEmpty">지역을 고르고 <b>보기</b>를 누르세요. 2020년 이후 실거래로 거래량 흐름, 신고가 거래, 전고점 대비 크게 내린 거래를 찾아 줍니다.</section>
+  <div id="trBody" hidden>
+    <section class="panel">
+      <div class="bar"><strong id="trTitle"></strong></div>
+      <div class="cards" id="trCards"></div>
+      <div class="chartbox"><canvas id="trChart"></canvas></div>
+    </section>
+    <section class="panel">
+      <div class="bar"><strong>매매·전세 흐름과 투자금</strong><span class="hint" style="margin:0">— 최근 3년, 월별. 그 달 ㎡당 중간값을 전용 84㎡로 환산 · 두 선 사이 = 투자금(매매 − 전세)</span><span class="grow"></span><span class="ckrange" id="trRange"></span></div>
+      <div class="chartbox"><canvas id="trChart3"></canvas></div>
+    </section>
+    <section class="panel">
+      <div class="bar"><strong>전세가율 · 신고가 비율 추이</strong><span class="hint" style="margin:0">— 최근 3년, 월별. 전세가율 = 그 달 전세 ㎡당 중간값 ÷ 매매 ㎡당 중간값, 신고가 비율 = 이전 최고가를 넘긴 매매 ÷ 매매(직거래 제외)</span></div>
+      <div class="chartbox"><canvas id="trChart2"></canvas></div>
+      <div class="tablewrap short" style="max-height:220px"><table id="trMonthly" data-title="월별 추이"></table></div>
+    </section>
+    <section class="panel">
+      <div class="bar"><strong>오른 단지 · 내린 단지</strong><span class="hint" style="margin:0" id="trMoveNote"></span></div>
+      <div class="cards" id="trMoveCards"></div>
+      <div class="tablewrap short"><table id="trMove" data-title="오른·내린 단지"></table></div>
+    </section>
+    <section class="panel">
+      <div class="bar"><strong>같은 시/도 안 구별 비교</strong><span class="hint" style="margin:0">— 전체 평형 기준(시장 신호 자료). 지금 보는 지역은 굵게 표시</span></div>
+      <div class="tablewrap short"><table id="trCmp" data-title="구별 비교"></table></div>
+    </section>
+    <section class="panel">
+      <div class="bar"><strong>신고가 거래</strong><span class="hint" style="margin:0">— 2020년 이후 이전 최고가를 넘어선 매매 (직거래 제외)</span></div>
+      <div class="tablewrap short"><table id="trHigh"></table></div>
+    </section>
+    <section class="panel">
+      <div class="bar"><strong>전고점 대비 하락 거래</strong><span class="hint" style="margin:0">— 이전 최고가보다 10% 이상 낮게 거래된 매매, 하락폭 큰 순</span></div>
+      <div class="tablewrap short"><table id="trLow"></table></div>
+    </section>
+  </div>
+</main>
+
+<!-- 지도 창 -->
+<!-- ═══════════════ 투자금 (월별 전용 84·59 평균 매매·전세·투자금) ═══════════════ -->
+<!-- ═══════════════ 공급 (입주 물량 · 분양가 vs 주변 시세) ═══════════════ -->
+<main id="tab-supply" class="tab" hidden>
+  <section class="panel hmcond" id="spCondPanel">
+    <details id="spCond" open>
+      <summary><span id="spCondSum">조건</span> <span class="hmchg">바꾸기 ▾</span></summary>
+      <div class="hmrow">
+        <span class="hmk">지역</span>
+        <span id="spChips" class="hmchips"></span>
+        <span class="hmaddwrap"><button id="spAddReg" class="mini">+ 지역 추가 ▾</button>
+          <div id="spRegPop" class="hmregpop" hidden></div></span>
+      </div>
+      <div class="hmrow">
+        <span class="hmk">단위</span>
+        <span class="seg" id="spUnit"><button data-u="y" class="on">연도별</button><button data-u="h">반기별</button></span>
+        <label class="inline"><input type="checkbox" id="spNoReb"> 정비사업(재건축·재개발) 빼기</label>
+      </div>
+    </details>
+    <div id="spInfo" class="hint hmload"></div>
   </section>
 
-  <div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
-  <div id="toast" class="toast hidden"></div>
+  <section class="panel" id="spSetup" hidden></section>
 
-  <script type="module" src="js/app.js?v=11"></script>
+  <div id="spBody">
+  <section class="panel">
+    <div class="bar"><strong id="spBarTitle">입주 물량</strong><span class="grow"></span><button id="spPeriodClear" class="mini" hidden>기간 선택 풀기</button></div>
+    <div class="spbarbox"><canvas id="spBarChart" role="img" aria-label="기간별 입주 예정 세대수 막대그래프와 적정 수요선"></canvas></div>
+    <p class="hint" id="spBarHint">막대를 누르면 그 기간 단지만 지도·표에 나옵니다. 세대수는 청약홈 모집공고의 공급 세대(일반분양) 기준이라 재건축·재개발은 실제 입주보다 적게 잡힐 수 있습니다.</p>
+    <div id="spSummary" class="spsum"></div>
+  </section>
+
+  <section class="panel">
+    <div class="bar"><strong id="spMapTitle">입주 단지 지도</strong><span class="grow"></span>
+      <span class="splg"><i class="past"></i>이미 입주 <i class="soon"></i>1년 안 <i class="later"></i>그 이후</span></div>
+    <div id="spMap" class="spmap"></div>
+    <p class="hint" id="spMapMsg"></p>
+  </section>
+
+  <section class="panel">
+    <div class="bar"><strong id="spListTitle">입주 예정 단지</strong><span class="grow"></span><button id="spExcel1" class="mini">엑셀</button></div>
+    <div id="spCfBar1" class="cfbar"></div>
+    <div class="tablewrap"><table id="spTable1" class="hmtable"></table></div>
+    <div id="spCards1" class="hmcardlist" hidden></div>
+    <p class="empty" id="spEmpty1" hidden></p>
+  </section>
+
+  </div>
+</main>
+
+<!-- ═══════════════ 공급지도 (부동산지인 입주물량 엑셀 + 분양가 vs 주변 시세) ═══════════════ -->
+<main id="tab-supplymap" class="tab" hidden>
+  <section class="panel" id="smUpBox">
+    <div class="bar"><strong>🏗️ 공급지도 (부동산지인 입주물량)</strong><span class="grow"></span>
+      <button id="btnSmUpload" class="primary">📂 엑셀 올리기</button></div>
+    <p class="hint">부동산지인에서 내려받은 입주물량 엑셀을 그대로 올리세요. 지역마다 따로 올리면 합쳐집니다. 자료는 이 기기에 저장되고, Google 동기화와 전체 백업에 함께 들어갑니다.</p>
+    <div class="spfiles" id="smFiles"></div>
+    <input type="file" id="smFile" accept=".xlsx,.xls,.csv" multiple hidden>
+  </section>
+  <section class="panel empty" id="smEmpty">아직 공급 자료가 없습니다.<br>부동산지인 입주물량 화면에서 엑셀을 내려받아 <button id="btnSmUpload2" class="primary">📂 엑셀 올리기</button> 를 누르세요.</section>
+  <div id="smBody" hidden>
+    <section class="panel">
+      <div class="filters">
+        <label>시도 <select id="smSido"></select></label>
+        <label id="smDongWrap" hidden>읍면동 <select id="smDong"></select></label>
+        <div class="checks">
+          <label><input type="checkbox" id="smNoRent"> 임대 제외</label>
+        </div>
+        <button id="btnSmFoldGu" title="시군구를 골라 합쳐 보는 칸을 펴고 접습니다"></button>
+        <span class="grow"></span>
+        <button id="btnSmFoldUp" title="부동산지인 엑셀을 올리거나 지우는 칸을 펴고 접습니다"></button>
+      </div>
+      <div id="smGuBox"><div class="chips spsggs" id="smSggs" aria-label="시군구 (여러 개 고르면 합산)" style="margin-top:10px"></div>
+      <p class="hint" style="margin-bottom:0">시군구를 여러 개 누르면 합쳐서 봅니다. [전체]를 누르면 시도 전체.</p></div>
+    </section>
+    <section class="panel">
+      <div class="filters pmbar"><b>🗺️ 공급 지도</b>
+        <label class="inline chk"><input type="checkbox" id="smSmall"> 100세대 미만도 표시</label>
+        <span class="hint" id="smGeo" style="margin:0"></span>
+        <span class="grow"></span>
+        <button id="btnSmFit">전체 보기</button>
+        <button id="btnSmDrawer">🎨 라벨 꾸미기</button>
+      </div>
+      <div class="pmmapbox"><div class="kmap spmap" id="smMap"></div><div class="pmlegend splegend" id="smLegend" aria-label="범례"></div></div>
+      <div class="spunfound" id="smUnfound" hidden></div>
+      <div id="smCard" style="margin-top:10px"></div>
+      <p class="hint">멀리 보면 구별 합계, 가까이 보면 단지 라벨이 나옵니다. 라벨을 누르면 자세한 정보가 나옵니다. 위치는 카카오 주소 검색으로 그때그때 찾습니다.</p>
+    </section>
+    <section class="panel"><div class="cards spcards" id="smCards"></div></section>
+    <section class="panel">
+      <div class="cxchartbar"><b>📊 공급 그래프</b>
+        <span class="grow"></span>
+        <label class="inline">적정 수요 = 인구 × <input type="number" id="smRatio" min="0.1" max="5" step="0.1" style="width:64px">%</label>
+        <span class="ckrange" id="smView"><button type="button" class="ckr" data-view="year">연도별</button><button type="button" class="ckr" data-view="month">월별</button></span>
+      </div>
+      <div class="spchart" id="smChartBox"></div>
+      <p class="hint" id="smChartNote"></p>
+    </section>
+    <section class="panel">
+      <div class="bar"><b>📋 단지 목록</b><span class="hint" id="smTableCount" style="margin:0"></span><span class="grow"></span><button id="btnSmExcel">엑셀 다운로드</button></div>
+      <div class="tablewrap short"><table id="smTable" data-title="공급 단지"></table></div>
+    </section>
+    <section class="panel" id="bcPanel">
+      <div class="bar"><b>💰 분양가 vs 주변 시세</b> <span class="hint" id="bcScope" style="margin:0"></span><span class="grow"></span><button id="bcExcel" class="mini">엑셀</button></div>
+      <div class="bcrow">
+        <span class="bck">공고</span><select id="bcPubYears"><option value="1">최근 1년</option><option value="2" selected>최근 2년</option><option value="3">최근 3년</option><option value="7">전체</option></select>
+        <span class="bck">비교 범위</span><span class="bcseg" id="bcScopeSeg"><button data-s="dong" class="on">같은 동</button><button data-s="gu">같은 구</button></span>
+        <span class="bck">비교 대상</span><span class="bcseg" id="bcAge"><button data-a="new" class="on">신축 10년 이내</button><button data-a="all">전체</button></span>
+        <span class="bck">평형</span><span class="bcseg" id="bcPy"><button data-p="" class="on">전체</button><button data-p="s">소형</button><button data-p="59">59</button><button data-p="74">74</button><button data-p="84">84</button><button data-p="L">대형</button></span>
+      </div>
+      <div id="bcCfBar" class="cfbar"></div>
+      <div class="tablewrap tall"><table id="bcTable" class="hmtable"></table></div>
+      <div id="bcCards" class="hmcardlist" hidden></div>
+      <p class="empty" id="bcEmpty" hidden></p>
+      <p class="hint">자료: 청약홈 분양 공고(매주 자동 수집) · 지역은 위에서 고른 시도·시군구를 따릅니다. 분양가 = 주택형별 최고 분양가(발코니 확장·옵션 제외). 주변 시세 = 비교 범위 안 비슷한 평형(±3㎡) 단지들의 최근 12개월 매매 실거래 평균(직거래 제외). 주변 대비 − 는 주변보다 싸게 분양(파랑), + 는 비싸게 분양(빨강). 비교 단지가 3곳 미만이면 흐리게 보입니다. 줄을 누르면 비교에 쓴 단지가 펼쳐집니다.</p>
+    </section>
+  </div>
+  <aside class="drawer" id="smDrawer" hidden>
+    <div class="drawhead"><strong>🎨 라벨 꾸미기</strong><span class="grow"></span><button id="btnSmDrawerClose">닫기 ✕</button></div>
+    <div id="smDrawerBody"></div>
+  </aside>
+</main>
+
+<main id="tab-migration" class="tab" hidden>
+  <section class="panel hmcond">
+    <details id="mgCond" open>
+      <summary><span id="mgCondSum">조건</span> <span class="hmchg">바꾸기 ▾</span></summary>
+      <div class="hmrow">
+        <span class="hmk">지역</span>
+        <span id="mgChips" class="hmchips"></span>
+        <span class="hmaddwrap"><button id="mgAddReg" class="mini">+ 지역 추가 ▾</button>
+          <div id="mgRegPop" class="hmregpop" hidden></div></span>
+      </div>
+      <div class="hmrow">
+        <span class="hmk">기간</span>
+        <span class="seg" id="mgPer"><button data-p="1">최근 1개월</button><button data-p="3">3개월 합계</button><button data-p="12">12개월 합계</button></span>
+        <label class="inline">기준 월 <select id="mgMonth"></select></label>
+      </div>
+    </details>
+    <div id="mgInfo" class="hint hmload"></div>
+  </section>
+
+  <section class="panel" id="mgSetup" hidden></section>
+
+  <div id="mgBody" hidden>
+  <section class="panel"><div id="mgSum" class="mgsum"></div></section>
+
+  <section class="panel">
+    <div class="bar"><strong>순이동 지도</strong><span class="grow"></span>
+      <span class="mglg"><i class="pos"></i>들어온 사람이 많음 <i class="neg"></i>나간 사람이 많음</span></div>
+    <div id="mgMap" class="mgmap"></div>
+    <p class="hint" id="mgMapMsg"></p>
+  </section>
+
+  <section class="panel">
+    <div class="bar"><strong id="mgChartTitle">월별 순이동</strong><span class="grow"></span><button id="mgSelClear" class="mini" hidden>고른 지역 풀기 (합계 보기)</button></div>
+    <div class="mgchart"><canvas id="mgChart1" role="img" aria-label="월별 순이동 막대그래프 (주황 유입, 파랑 유출)와 12개월 평균선"></canvas></div>
+    <p class="hint">주황 막대 = 들어온 사람이 더 많은 달, 파랑 막대 = 나간 사람이 더 많은 달, 점선 = 12개월 평균. 지도 원이나 아래 표의 줄을 누르면 그 지역만 봅니다.</p>
+    <div id="mgChart2Wrap">
+      <div class="bar" style="margin-top:10px"><strong>같은 기간 입주 물량</strong><small class="hint" style="margin:0 0 0 8px">청약홈 일반분양 세대 기준 · 공급 탭과 같은 자료</small></div>
+      <div class="mgchart sm"><canvas id="mgChart2" role="img" aria-label="월별 입주 세대수 막대그래프"></canvas></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="bar"><strong>시도 간 이동</strong><span class="grow"></span><label class="inline">기준 시도 <select id="mgOdSido"></select></label></div>
+    <div id="mgOd" class="mgod"></div>
+    <p class="hint">다른 시도와 주고받은 사람 수의 차이(들어옴 − 나감)입니다. 시군구끼리의 이동은 공개 통계에 없어 시도 단위로만 보여 줍니다.</p>
+  </section>
+
+  <section class="panel">
+    <div class="bar"><strong id="mgTitle">지역별 순이동 순위</strong><span class="grow"></span><button id="mgExcel" class="mini">엑셀</button></div>
+    <div id="mgCfBar" class="cfbar"></div>
+    <div class="tablewrap"><table id="mgTable" class="hmtable mgtable"></table></div>
+    <p class="hint">순이동률 = 순이동 ÷ 인구 × 100 (인구는 인구 자료 기준). 줄을 누르면 위 그래프가 그 지역으로 바뀝니다.</p>
+  </section>
+  </div>
+</main>
+
+
+<main id="tab-invest" class="tab" hidden>
+  <section class="panel filters">
+    <label>시/도 <select id="ivSido"></select></label>
+    <label>시/군/구 <select id="ivSgg"></select></label>
+    <label>기간 <select id="ivYears"><option value="1">최근 1년</option><option value="2">최근 2년</option><option value="3" selected>최근 3년</option><option value="5">최근 5년</option></select></label>
+    <button id="btnIv" class="primary">조회</button>
+    <button id="btnIvExcel">엑셀 다운로드</button>
+    <span class="hint" style="margin:0">투자금 = 전용 평균 매매가 − 평균 전세가 (취득세·중개료·대출 제외). 직거래는 뺍니다.</span>
+  </section>
+  <section class="panel filters">
+    <strong style="align-self:center">여러 지역 한눈에</strong>
+    <label>범위 <select id="ivmScope"></select></label>
+    <label>기준 월 <select id="ivmMonth"></select></label>
+    <label>기간 <select id="ivmSpan"><option value="1">그 달만</option><option value="3">최근 3개월 합산</option><option value="6">최근 6개월 합산</option></select></label>
+    <button id="btnIvm" class="primary">한눈에 보기</button>
+    <button id="btnIvmExcel">엑셀 다운로드</button>
+    <span class="hint" style="margin:0">거래가 적은 지역은 [최근 3개월 합산]이 더 안정적입니다. 전국은 불러오는 데 시간이 걸립니다.</span>
+  </section>
+  <section class="panel" id="ivmOut"><p class="hint">범위와 기준 월을 고르고 [한눈에 보기]를 누르세요.</p></section>
+  <section class="panel"><div class="filters"><b>📅 월간 요약</b> <label>월 <select id="msMonth"></select></label><label title="신고가·급락 표를 거름 (지역별 표는 그대로)">세대수 <select id="msHh"></select></label><button id="btnMsExcel">엑셀 다운로드</button><span class="hint" style="margin:0">신고가·급락 거래, 지역별 84·59㎡ 평균 매매가·투자금 변화 (자동 수집 때 함께 만들어집니다)</span></div><div id="msOut"><p class="hint">불러오는 중…</p></div></section>
+  <section class="panel" id="ivOut"><p class="hint">한 지역의 월별 흐름: 위에서 지역을 고르고 [조회]를 누르세요.</p></section>
+</main>
+
+<!-- ═══════════════ 시장 신호 (신고가·급락, 온도 점수, 히트맵, 가격지수) ═══════════════ -->
+<main id="tab-market" class="tab" hidden>
+  <div class="pinbar chips" hidden></div>
+  <section class="panel filters">
+    <label>볼 지역 <select id="mkScope"></select></label>
+    <span class="hint" id="mkAsOf" style="margin:0"></span>
+  </section>
+  <section class="panel notice" id="mkWarn" hidden></section>
+  <section class="panel empty" id="mkEmpty" hidden>아직 시장 신호 자료가 없습니다. 자동 수집이 한 번 돌면 채워집니다.</section>
+  <div id="mkBody" hidden>
+    <section class="panel">
+      <div class="bar"><strong>신고가 · 급락 알림판</strong>
+        <div class="presets" id="mkKind"><button data-k="highs" class="on">신고가</button><button data-k="drops">급락</button></div>
+        <label class="inline">세대수 <select id="mkHh"></select></label>
+        <span class="grow"></span><span class="hint" id="mkAlertNote" style="margin:0"></span></div>
+      <p class="hint"><b>신고가</b>: 같은 단지·평형의 2020년 이후 최고가를 넘긴 거래. <b>급락</b>: 바로 앞 거래(1년 이내)보다 10% 넘게 싸게 팔린 거래. 최근 30일, 직거래 제외, 지역마다 최대 5건. 줄을 누르면 그 지역 실거래 조회가 열립니다.</p>
+      <div class="tablewrap short"><table id="mkAlert"></table></div>
+    </section>
+    <section class="panel">
+      <div class="bar"><strong>지역 온도 점수</strong><span class="grow"></span><button id="btnMkExcel">엑셀 다운로드</button></div>
+      <p class="hint">50점이 보통입니다. <b>거래량</b>(최근 3개월 ÷ 그 앞 12개월) · <b>가격</b>(㎡당 중앙값, 최근 3개월 ÷ 그 앞 3개월) · <b>신고가 비율</b>(최근 90일)을 합친 점수입니다. 이번 달은 신고가 덜 끝나 계산에서 뺐습니다. 점수 공식은 <code>js/config.js</code>의 TEMP 에서 바꿀 수 있습니다.</p>
+      <div class="tablewrap short"><table id="mkTemp"></table></div>
+    </section>
+    <section class="panel">
+      <div class="bar"><strong>히트맵</strong>
+        <label class="inline">보는 값 <select id="mkMetric">
+          <option value="v">매매 거래량</option><option value="rv">전세 거래량</option><option value="p">㎡당 매매가 (전월 대비 %)</option>
+          <option value="rs">R-ONE 매매지수 (전월 대비 %)</option><option value="rr">R-ONE 전세지수 (전월 대비 %)</option>
+        </select></label></div>
+      <p class="hint" id="mkHeatNote"></p>
+      <div class="tablewrap"><table id="mkHeat" class="heat"></table></div>
+    </section>
+    <section class="panel" id="kbPanel">
+      <div class="bar"><strong>KB 주간 시계열</strong> <span class="hint" style="margin:0">— 엑셀을 올린 뒤 [저장소용 파일 받기]로 받은 kb_weekly.json 을 저장소 <b>data</b> 폴더에 올리면 모든 기기에서 보입니다</span></div>
+      <div class="filters">
+        <label>이 브라우저에서만 바로 올리기 <input type="file" id="kbwFile" accept=".xlsx,.xls"></label>
+        <button id="btnKbwJson" hidden title="저장소 data 폴더에 올릴 작은 파일(kb_weekly.json)을 내려받습니다">⬇ 저장소용 파일(kb_weekly.json) 받기</button>
+        <button id="btnKbwClear" class="danger" hidden>이 브라우저에 올린 자료 지우기</button>
+        <label>KB 지역 직접 고르기 (Ctrl·⌘ 로 여러 개) <select id="kbwNames" multiple size="4" style="min-width:240px"></select></label>
+      </div>
+      <p class="hint" id="kbwNote">KB 자료가 아직 없습니다. KB 부동산에서 받은 "주간시계열" 엑셀을 저장소 kb 폴더에 올려 주세요.</p>
+      <div class="bar" style="margin-top:6px"><strong>KB 주간 신호</strong><label class="inline">범위 <select id="kbsScope"></select></label><span class="hint" id="kbsAsOf" style="margin:0"></span></div>
+      <p class="hint">변동률은 KB 지수 기준(%). <b>연속</b> = 지수가 몇 주째 오르거나(▲) 내리는지(▼). <b>전세 강세</b> = 최근 4주 전세 변동률 − 매매 변동률 (플러스면 전세가 더 빨리 올라 투자금이 줄어드는 쪽). 줄을 누르면 아래 차트에 주간으로 그립니다.</p>
+      <div class="tablewrap short"><table id="kbsTable" class="data"></table></div>
+      <details class="panel" style="margin:6px 0 0"><summary>다른 KB 엑셀(날짜가 세로·지역이 가로인 시트) 직접 고르기</summary>
+        <div class="filters">
+          <label>KB 엑셀 올리기 <input type="file" id="kbFile" accept=".xlsx,.xls,.csv"></label>
+          <label>KB 시트 <select id="kbSheet"></select></label>
+          <label>KB 지역(열) <select id="kbCol"></select></label>
+          <button id="btnKbClear" class="danger">KB 자료 지우기</button>
+        </div>
+      </details>
+    </section>
+    <section class="panel">
+      <div class="bar"><strong>가격지수 흐름</strong> <span class="hint" style="margin:0">— 한국부동산원(R-ONE) 아파트 가격지수 + KB 시세(위에서 올린 엑셀)</span></div>
+      <div class="filters">
+        <label>지역 <select id="mkIdxRegion"></select></label>
+        <label>매매/전세 <select id="mkIdxKind"><option value="both">매매 + 전세</option><option value="sale">매매지수만</option><option value="rent">전세지수만</option></select></label>
+        <label>기간 <select id="mkIdxSpan"><option value="12">최근 1년</option><option value="36" selected>최근 3년</option><option value="60">최근 5년</option><option value="120">최근 10년</option><option value="0">전체</option></select></label>
+        <label class="inline" style="align-self:flex-end"><input type="checkbox" id="mkIdxBase"> 첫 달 = 100 으로 맞춰 견주기</label>
+        <label>견줄 지역 직접 고르기 (Ctrl·⌘ 로 여러 개) <select id="mkIdxNames" multiple size="4" style="min-width:220px"></select></label>
+        <label class="inline" style="align-self:flex-end"><input type="checkbox" id="kbwShow" checked> KB 지수도 함께 그리기</label>
+        <label>KB 단위 <select id="kbwUnit"><option value="m">월 평균</option><option value="w">주간 (최근 3년)</option></select></label>
+      </div>
+      <p class="hint" id="mkIdxNote"></p>
+      <div class="chartbox"><canvas id="mkIdxChart"></canvas></div>
+    </section>
+  </div>
+</main>
+
+<!-- ═══════════════ 내 분석 (지표표, 가용 자금 필터, 산점도, 갈아타기) ═══════════════ -->
+<main id="tab-my" class="tab" hidden>
+  <section class="panel filters">
+    <label>대상 <select id="myScope"></select></label>
+    <button id="btnMyLoad">실거래 다시 읽기</button>
+    <span class="grow"></span>
+    <button id="btnMyExcel">지표표 엑셀</button>
+  </section>
+  <section class="panel empty" id="myEmpty" hidden>시세트래킹에 담은 단지나 전수조사에 적은 호가가 있어야 합니다.</section>
+  <div id="myBody" hidden>
+    <section class="panel">
+      <div class="bar"><strong>지표표</strong> <span class="hint" style="margin:0">— 머리칸을 누르면 정렬됩니다. 호가는 가장 최근에 적은 값입니다.</span></div>
+      <div class="tablewrap"><table id="myTable"></table></div>
+      <p class="hint"><b>전세가율</b> = 전세 ÷ 매매 · <b>갭</b> = 매매 − 전세 · <b>호가 괴리율</b> = (매매 호가 − 최근 실거래) ÷ 최근 실거래 · <b>매물 증감률</b> = 지난 기록 대비 매매 매물 수 변화 · <b>월 회전율</b> = 최근 90일 월평균 매매 건수 ÷ 지금 매매 매물 수. 호가가 없는 칸은 최근 실거래로 대신하고 <span class="star">실</span> 표시를 붙입니다.</p>
+    </section>
+    <section class="panel">
+      <div class="bar"><strong>가용 자금 필터</strong> <span class="hint" style="margin:0">— 내 돈으로 가능한 단지만 추리기</span></div>
+      <div class="filters">
+        <label>기준 <select id="bgMode"><option value="gap">투자금 기준 (매매 − 전세 ≤ 내 돈)</option><option value="live">매매가 기준 (매매 ≤ 내 돈 + 대출)</option><option value="rent">전세가 기준 (전세 ≤ 내 돈)</option></select></label>
+        <label>내 돈 (억) <input type="number" id="bgCash" step="0.1" min="0" placeholder="예: 1.5"></label>
+        <label>대출 (억) <input type="number" id="bgLoan" step="0.1" min="0" placeholder="실거주만"></label>
+        <label>부대비용 (%) <input type="number" id="bgCost" step="0.1" min="0" value="2" title="취득세·중개보수 등. 매매가의 몇 %로 볼지"></label>
+        <label>전세가율 ≥ (%) <input type="number" id="bgRatio" step="1" min="0" placeholder="선택"></label>
+        <label>세대수 ≥ <input type="number" id="bgHouse" step="100" min="0" placeholder="선택"></label>
+        <label>찾는 범위 <select id="bgSource"><option value="mine">위 "대상"의 내 기록</option><option value="region">한 지역 전체 (실거래 기준)</option></select></label>
+        <label class="bgRegion" hidden>시/도 <select id="bgSido"></select></label>
+        <label class="bgRegion" hidden>시/군/구 <select id="bgSgg"></select></label>
+        <button class="primary" id="btnBudget">찾기</button>
+      </div>
+      <p class="hint" id="bgNote"></p>
+      <div class="tablewrap short"><table id="bgTable"></table></div>
+    </section>
+    <section class="panel">
+      <div class="bar"><strong>산점도</strong>
+        <label class="inline">가로 <select id="scX"></select></label>
+        <label class="inline">세로 <select id="scY"></select></label>
+        <span class="hint" style="margin:0">— 점에 마우스를 올리면 단지 이름이 보입니다. 색은 시군구별입니다.</span></div>
+      <div class="chartbox tall"><canvas id="scChart"></canvas></div>
+    </section>
+  </div>
+  <section class="panel">
+    <div class="bar"><strong>갈아타기 시뮬레이터</strong> <span class="hint" style="margin:0">— 지금 집을 팔고 새 집을 살 때 더 필요한 돈</span></div>
+    <div class="filters">
+      <label>지금 집 (트래킹에서 고르기) <select id="mvFrom"></select></label>
+      <label>파는 가격 (억) <input type="number" id="mvSell" step="0.1" min="0"></label>
+      <label>남은 대출·돌려줄 전세금 (억) <input type="number" id="mvDebt" step="0.1" min="0" value="0"></label>
+      <label>양도세 (억) <input type="number" id="mvTax" step="0.01" min="0" value="0" title="1주택 비과세면 0. 정확한 금액은 세무사 확인"></label>
+    </div>
+    <div class="filters" style="margin-top:10px">
+      <label>새 집 (트래킹에서 고르기) <select id="mvTo"></select></label>
+      <label>사는 가격 (억) <input type="number" id="mvBuy" step="0.1" min="0"></label>
+      <label>새 대출 (억) <input type="number" id="mvLoan" step="0.1" min="0" value="0"></label>
+      <label>모아 둔 현금 (억) <input type="number" id="mvCash" step="0.1" min="0" value="0"></label>
+      <label>이사·수리비 (만원) <input type="number" id="mvEtc" step="100" min="0" value="1000"></label>
+    </div>
+    <div class="cards" id="mvCards" style="margin-top:12px"></div>
+    <p class="hint">취득세는 <b>1주택·전용 85㎡ 이하</b> 기준 대략값(지방교육세 포함), 중개보수는 법정 상한 요율로 계산합니다. 다주택·조정지역·큰 평형이면 달라지니 <b>참고용</b>으로만 보세요. 양도세는 직접 넣어야 합니다.</p>
+  </section>
+</main>
+
+<!-- ═══════════════ 랜드마크 ═══════════════ -->
+<!-- ═══════════════ 시세지도 ═══════════════ -->
+<main id="tab-map" class="tab" hidden>
+  <section class="panel">
+    <div class="filters">
+      <label class="findlab">➕ 단지 추가 <input type="search" id="pmAddFind" placeholder="단지명 검색 후 고르기" autocomplete="off"></label>
+      <label>평형 <select id="pmAddArea"><option value="">단지를 먼저 고르세요</option></select></label>
+      <button id="btnPmAdd" class="primary" disabled>지도에 추가</button>
+      <span class="hint" id="pmAddHint" style="margin:0">추가한 단지는 시세트래킹의 <b>지도 추가</b> 폴더에 담겨, 표에서 호가를 적을 수 있습니다.</span>
+    </div>
+  </section>
+  <section class="panel empty" id="pmEmpty" hidden>시세트래킹에 담은 단지가 없습니다. 위에서 단지를 추가하거나 시세트래킹·전수조사에서 단지를 담으면 이 지도에 가격 라벨로 나타납니다.</section>
+  <div id="pmBody">
+    <section class="panel" id="pmPanel">
+      <div class="chips" id="pmFolders"></div>
+      <select id="pmFolder" hidden><option value=""></option></select>
+      <div class="filters pmbar">
+        <label>권역 <select id="pmZone"><option value="">전체</option><option>서울</option><option>수도권</option><option>광역시</option><option>중소도시</option></select></label>
+        <label>금액대 <select id="pmBand"><option value="">전체</option></select></label>
+        <label>라벨에 표시 <select id="pmShow"><option value="s">매매 가격</option><option value="r">전세 가격</option><option value="gap">매-전 (투자금)</option><option value="ratio">전세가율</option><option value="none">단지명만</option><option value="sr">매매 + 전세</option><option value="srg">매매 + 전세 + 투자금</option></select></label>
+        <label id="pmSubWrap" hidden>아랫줄 <select id="pmSub"><option value="gr">투자금 + 전세가율</option><option value="g">투자금만</option><option value="r">전세가율만</option></select></label>
+        <label>글자 <select id="pmName"><option value="both">단지명 + 값</option><option value="val">값만</option><option value="name">단지명만</option></select></label>
+        <label>기준 달 <select id="pmMonth"><option value="">최신 호가</option></select></label>
+        <label>프리셋 <select id="pmPreset"><option value="">(고르기)</option><option value="report">보고서용</option><option value="field">임장용</option><option value="simple">간단히</option></select></label>
+        <label class="inline chk"><input type="checkbox" id="pmLm"> ★ 랜드마크 함께 보기</label>
+        <span class="grow"></span>
+        <button id="btnPmDrawer" title="지도 크기 · 라벨 모양 · 캡처 · 영역 그리기 · 단지 목록">🎨 꾸미기</button>
+      </div>
+      <p class="hint pmhint"><span style="color:#4f9cff">●</span> 내가 적은 호가 · <span style="color:#f5a742">●</span> ·실 = 호가가 없어 최근 실거래로 대신 · 진한 테두리 = 시세트래킹에서 체크한 단지 · 라벨을 누르면 호가를 바로 적을 수 있습니다. <span id="pmCount"></span></p>
+      <div class="pmwrap">
+        <div class="pmmapbox"><div class="kmap tallmap" id="pmMap"><p class="empty" id="pmMapMsg"></p></div><div class="pmlegend" id="pmLegend" aria-label="범례"></div></div>
+        <aside class="pmside" id="pmSide"><div class="pmsidehead"><b>지도에 보이는 단지</b><small>전고 대비 많이 빠진 순 · 누르면 그 단지로 이동</small></div><div id="pmSideList"></div></aside>
+      </div>
+      <div class="cards" id="pmCard" style="margin-top:10px"></div>
+      <details open style="margin-top:10px"><summary>지도에 올라간 단지 표 (엑셀로 받을 수 있습니다)</summary>
+        <div id="pmCfBar" class="cfbar"></div><div class="tablewrap short"><table id="pmTable" data-title="시세지도 단지"></table></div></details>
+    </section>
+  </div>
+  <div class="pmpop" id="pmPop" hidden></div>
+  <aside class="drawer" id="pmDrawer" hidden>
+    <div class="drawhead"><strong>🎨 꾸미기</strong><span class="grow"></span><button id="btnPmDrawerClose">닫기 ✕</button></div>
+    <div class="drawsec"><h4>지도 크기</h4>
+      <label class="inline">가로 <input type="range" id="pmMapW" min="40" max="100" step="5" style="width:150px"> <b id="pmMapWV" style="min-width:44px">100%</b></label>
+      <label class="inline">세로 <input type="range" id="pmMapH" min="300" max="900" step="20" style="width:150px"> <b id="pmMapHV" style="min-width:52px"></b></label>
+      <button id="btnPmSize" title="지도 크기를 처음 상태로 되돌립니다">기본 크기</button></div>
+    <div class="drawsec"><h4>라벨 · 캡처</h4><div id="pmCtl" class="pmctl"></div></div>
+    <div class="drawsec"><h4>영역으로 묶기</h4><div class="bar" style="margin:4px 0 8px"><span class="hint" style="margin:0">영역으로 묶기</span><button id="btnPaDraw" title="지도에서 점을 눌러 다각형을 그리면 안에 든 단지가 한 묶음이 됩니다">▦ 영역 그리기</button><button id="btnPaDone" class="primary" hidden>그리기 완료</button><button id="btnPaCancel" hidden>취소</button><span class="hint" id="paHint" style="margin:0"></span></div>
+      <div class="tablewrap short" id="paList" style="width:100%"></div></div>
+    <div class="drawsec"><h4>단지 목록 — 지도 · 라벨 켜고 끄기 · ★ 랜드마크</h4>
+      <button id="btnPmMapAllOn">지도에 모두 보이기</button><button id="btnPmMapAllOff">지도에서 모두 숨기기</button>
+      <div class="tablewrap short" style="width:100%"><table id="pmListTable"></table></div></div>
+  </aside>
+</main>
+
+<main id="tab-land" class="tab" hidden>
+  <section class="panel" id="ldBaseBar" hidden></section>
+  <section class="panel">
+    <div class="bar"><strong>랜드마크 단지 등록</strong> <span class="hint" style="margin:0">— 직접 고릅니다. 등급은 나중에 바꿀 수 있습니다.</span></div>
+    <div class="filters">
+      <label class="findlab">🔎 전국 단지 검색 <input type="search" id="ldFindAll" placeholder="단지 이름이나 별칭 (예: 헬리오, 평촌 래미안)" autocomplete="off"></label>
+      <span class="sep"></span>
+      <label>시/도 <select id="ldSido"></select></label>
+      <label>시/군/구 <select id="ldSgg"></select></label>
+      <label>지역 안에서 찾기 <input type="search" id="ldFind" placeholder="단지명·별칭"></label>
+      <label>단지 <select id="ldApt"></select></label>
+      <label>평형 <select id="ldArea"></select></label>
+      <label>등급 <select id="ldGrade"></select></label>
+      <button class="primary" id="btnLdAdd">랜드마크로 등록</button>
+    </div>
+  </section>
+  <section class="panel empty" id="ldEmpty">아직 등록한 랜드마크 단지가 없습니다. 위에서 지역의 대표 단지를 골라 등록하세요.</section>
+  <div id="ldBody" hidden>
+    <section class="panel" id="ldPanel">
+      <div class="bar"><strong>랜드마크 판</strong>
+        <button id="lbMetro">수도권</button><button id="lbLocal">지방</button>
+        <button id="lbBands">색 구간</button>
+        <label class="inline">크기 <button id="lbZoomOut" class="mini">−</button> <span id="lbZoomTxt">100%</span> <button id="lbZoomIn" class="mini">＋</button></label>
+        <span class="grow"></span><span class="hint" style="margin:0">S(대표) 등급 단지의 최근 실거래가 · 칸을 누르면 자세히</span></div>
+      <p class="hint" id="lbMsg"></p>
+      <div class="lbwrap"><div id="lbHost"></div></div>
+      <section class="panel" id="lbBandBox" hidden style="margin-top:10px"></section>
+      <section class="panel" id="lbCell" hidden style="margin-top:10px"></section>
+      <section class="panel" id="lbOrph" hidden style="margin-top:10px"></section>
+      <div class="cards" id="ldCard" style="margin-top:10px"></div>
+    </section>
+    <section class="panel">
+      <div class="bar"><strong>랜드마크 단지 목록</strong><span class="grow"></span><button id="btnLdExcel">엑셀 다운로드</button></div>
+      <div class="tablewrap short"><table id="ldTable"></table></div>
+    </section>
+    <section class="panel">
+      <div class="bar"><strong>랜드마크 시세 기록</strong>
+        <label class="inline">기록할 달 <input type="month" id="ldNewMonth"></label>
+        <button class="primary" id="btnLdAddMonth">시세 추가</button>
+        <button id="btnLdOp" title="한판정리에 모아 둔 호가를 빈칸에만 넣습니다 (미리보기 후)">🔄 한판정리 호가 가져오기</button>
+        <span class="grow"></span><button id="btnLdQExcel">시세 기록 엑셀</button></div>
+      <p class="hint">랜드마크 단지의 호가를 달마다 적는 표입니다. <b>시세트래킹과는 완전히 따로</b> 저장되어, 여기 적은 값은 시세트래킹 탭에 보이지 않습니다. 가격은 <b>억</b> 단위(예: 15.3), 매물은 개수입니다. [시세 추가]를 누르면 새 달 칸이 맨 왼쪽에 생깁니다.</p>
+      <div class="tablewrap short"><table id="ldQuotes"></table></div>
+    </section>
+    <section class="panel">
+      <div class="bar"><strong>랜드마크 대비 격차</strong>
+        <label class="inline">기준 랜드마크 <select id="ldBase"></select></label>
+        <label class="inline">견줄 단지 <select id="ldVs"><option value="sgg">같은 시군구의 내 단지</option><option value="sido">같은 시도의 내 단지</option><option value="all">내 단지 전체</option></select></label></div>
+      <p class="hint">내 단지 = 시세트래킹에 담은 단지. 내 단지 가격은 시세트래킹에 적은 매매 호가, 랜드마크 가격은 위 시세 기록에 적은 매매 호가, 없으면 최근 실거래(<span class="star">실</span>)입니다. <b>랜드마크 대비 %</b>가 낮을수록 랜드마크보다 쌉니다. 지난 기록이 있으면 격차가 벌어졌는지 좁혀졌는지도 보여 줍니다.</p>
+      <div class="tablewrap short"><table id="ldGap"></table></div>
+    </section>
+  </div>
+</main>
+
+<!-- ═══════════════ 임장 ═══════════════ -->
+<!-- [임장] 탭은 2026.12 메뉴 개편으로 없앰 (적어 둔 임장 기록 apt.imjang.v1 은 지우지 않고 백업에 남겨 둠) -->
+
+<!-- ═══════════════ 가이드 · 설정 ═══════════════ -->
+<main id="tab-guide" class="tab" hidden>
+  <section class="panel" id="maint-panel">
+    <div class="bar"><strong>🧰 정기 점검</strong><span class="hint" style="margin-left:8px">몇 달에 한 번 직접 해 줘야 하는 일 — 때가 되면 여기와 텔레그램으로 알려 드려요</span></div>
+    <div id="maintBody"><div class="hint">불러오는 중…</div></div>
+  </section>
+  <section class="panel" id="atlas-collector">
+    <div class="bar"><strong>🧲 아틀라스 수집 버튼</strong><span class="hint" id="colVer" style="margin-left:8px"></span></div>
+    <div class="colwrap">
+      <div class="colbtnbox">
+        <a class="colbm" id="colBm" href="#" draggable="true">아틀라스 수집</a>
+        <div class="hint" id="colMsg">↑ 누르지 말고, <b>누른 채로 즐겨찾기 줄까지 끌어다 놓으세요.</b></div>
+        <button type="button" id="colCopy" class="ghost" style="margin-top:6px">끌어다 놓기가 안 되면: 버튼 주소 복사</button>
+      </div>
+      <div class="colsteps">
+        <b>설치 방법 (PC에서 한 번만)</b>
+        <ol>
+          <li>즐겨찾기 줄이 안 보이면 <b>Ctrl+Shift+B</b>(맥은 ⌘+Shift+B)를 눌러 보이게 해요.</li>
+          <li>예전에 넣어 둔 "아틀라스 수집" 버튼이 있으면 오른쪽 클릭 → <b>삭제</b>해요.</li>
+          <li>왼쪽 금색 버튼을 즐겨찾기 줄로 끌어다 놓아요.</li>
+          <li>네이버페이 부동산(<a href="https://fin.land.naver.com" target="_blank" rel="noopener">fin.land.naver.com</a>)을 연 상태에서 즐겨찾기 줄의 버튼을 누르면 수집 창이 떠요. 창 제목 옆 버전이 위 버전과 같으면 최신이에요.</li>
+        </ol>
+      </div>
+    </div>
+    <table class="coltbl"><thead><tr><th>수집 창의 기능</th><th>언제 쓰나요</th><th>결과를 어디에 올리나요</th></tr></thead><tbody>
+      <tr><td><b>단지 목록</b></td><td>새 지역의 네이버 단지 목록을 만들 때</td><td>시세트래킹 → 🔗 네이버 단지 연결 (파일은 자료 저장소 <b>apt-data</b> 의 data/naver 폴더에)</td></tr>
+      <tr><td><b>내 단지 호가</b></td><td>한판정리 · 시세트래킹 · 전수조사에서 받은 <b>수집용 엑셀</b>로 호가를 모을 때</td><td>각 탭의 <b>② 수집 결과 올리기</b></td></tr>
+      <tr><td><b>지역 호가</b></td><td>지역 전체 단지 호가를 한 번에 조사할 때 (구 하나 10~30분)</td><td>전수조사 → 네이버 결과 올리기</td></tr>
+    </tbody></table>
+    <details class="colnotes"><summary>바뀐 점 · 참고</summary><ul id="colNotes"></ul>
+      <ul>
+        <li>휴대폰에서는 즐겨찾기 버튼을 쓰기 어려워요. <b>PC 크롬·엣지</b>에서 쓰세요.</li>
+        <li>모은 호가는 내 컴퓨터 파일과 이 아틀라스(내 기록)에만 저장돼요. 버튼 코드는 공개돼도 호가 데이터는 들어 있지 않아요.</li>
+        <li>예비용: <a href="https://claude.ai/artifact/EC1pqv51jV7kNrqKi5ncLM" target="_blank" rel="noopener">수집 버튼 페이지 열기</a></li>
+      </ul>
+    </details>
+  </section>
+  <section class="panel">
+    <div class="bar"><strong>처음이라면 이 순서로</strong></div>
+    <ol class="guide">
+      <li><b>앞마당</b>에서 내가 공부한 지역을 켭니다. 지역 이름 아래 작은 글자는 마지막으로 시세를 적은 날과 매매 호가 평균 변화입니다. <b>단지 수</b> 화면에서 [앞마당이 아닌 곳만]을 고르면 다음에 볼 지역을 고르기 좋습니다.</li>
+      <li><b>한판정리</b>에 볼 단지를 넣고, 달마다 [① 수집용 엑셀 받기] → 네이버페이 부동산에서 <b>🧲 아틀라스 수집</b> → [② 수집 결과 올리기]로 호가와 매물 수를 모읍니다. 이 자료가 나머지 탭의 바탕이 됩니다.</li>
+      <li><b>시세지도·시세트래킹·1등뽑기·랜드마크·전수조사</b>에서는 [🔄 한판정리 호가 가져오기]를 누르면 모아 둔 호가가 <b>빈칸에만</b> 들어갑니다. 직접 적은 값은 그대로 남습니다.</li>
+      <li><b>1등뽑기</b>에서 평형·가격대마다 1등 단지를 고르고, 고른 단지는 <b>시세트래킹</b>에 담아 달마다 변화를 봅니다. (단지를 바로 담으려면 [➕ 단지 추가])</li>
+      <li><b>랜드마크</b>에 지역 대표 단지를 등록하면 지역별 판과 "내 단지가 랜드마크보다 얼마나 싼지"가 나옵니다. 랜드마크 시세 기록은 시세트래킹과 따로입니다.</li>
+      <li><b>전수조사</b>는 한 지역의 모든 단지를 표로 불러 호가를 적는 곳입니다. 지난달 조사와 비교할 수 있습니다.</li>
+      <li><b>비교</b>에서 단지 몇 곳을 나란히 놓고 보고, <b>원페이지</b>에서 한 지역을 한 장(PPT)으로 정리합니다. 매물 수 그래프는 한판정리 자료로 저절로 그려집니다.</li>
+      <li><b>더보기</b> 안에는 실거래 조회 · 시장 신호(지역 동향·투자금) · 공급(공급지도·인구이동) · 시세그룹핑 · 임장지도 · 위성지도 · 내 분석이 있습니다. 자주 쓰는 탭은 [더보기] 목록의 📌 로 위쪽 메뉴에 꺼내 두세요.</li>
+      <li>한 탭에서 고른 지역은 다른 탭을 열 때도 이어집니다. 단지는 어디서든 <b>Ctrl+K</b>(또는 / 키)로 찾습니다. 네이버 이름과 실거래 자료 이름 어느 쪽으로 찾아도 됩니다.</li>
+      <li>기록은 이 기기에 저장되고, <b>☁ 에서 Google 로그인</b>을 해 두면 다른 기기와 저절로 맞춰집니다. 매일 자동 보관본이 남으니 잘못 고쳤을 때는 <b>🛟 안전 보관</b>에서 되돌리세요. 가끔 [전체 백업] 파일도 받아 두면 더 안전합니다.</li>
+      <li><b>💾 저장함 · 📥 엑셀</b>: 탭 맨 위의 [저장함]은 지금 화면을 이름 붙여 두었다가 다시 부르고, [이 탭 엑셀]은 보이는 표를 그대로 받습니다.</li>
+    </ol>
+    <details class="help"><summary>용어 풀이</summary>
+      <p class="hint"><b>전고점</b>: 2020년 1월 이후 가장 비싸게 팔린 실거래. <b>전저점</b>: 전고점 <u>이후</u> 가장 싸게 팔린 실거래(하락장 바닥). 전고점 뒤에 더 싼 거래가 없으면 '🔥 신고가 중'. <b>잠정</b>: 최근 30일 안에 신고된 거래로, 계약이 해제되면 사라질 수 있습니다. <b>직거래</b>: 중개사 없이 한 거래(가족 간 거래가 많아 계산에서 뺍니다).
+      <b>세대수</b>: 공동주택관리정보(K-apt)에서 자동으로 가져오며, 비어 있으면 직접 적을 수 있습니다. <b>R-ONE</b>: 한국부동산원 통계. <b>호가</b>: 집주인이 부르는 값(직접 적는 값).</p>
+    </details>
+  </section>
+  <section class="panel filters">
+    <label>글자 크기 <select id="fontSel"><option value="0.9">작게</option><option value="1">보통</option><option value="1.1">조금 크게</option><option value="1.25">크게</option><option value="1.4">아주 크게</option></select></label>
+    <span class="hint" style="margin:0">배경색은 오른쪽 위 ⚙ 에서 고릅니다.</span>
+  </section>
+  <section class="panel">
+    <div class="bar"><strong>탭 설정</strong> <span class="hint" style="margin:0">— 체크를 켜면 위쪽 메뉴에 보이고, 끄면 [더보기]에 들어갑니다. ▲▼ 로 한 칸씩, 줄 앞 ○ 로 여러 개를 고르면 [맨 위로] 등으로 한꺼번에 순서를 바꿉니다. 바로 빼려면 위쪽 탭을 오른쪽 클릭(휴대폰은 길게 누르기), 꺼내려면 [더보기] 목록의 📌 를 누르세요. 이 기기에만 저장됩니다(휴대폰과 PC를 따로 꾸밀 수 있습니다).</span><span class="grow"></span><button id="btnTabsReset">처음 상태로</button></div>
+    <div class="tabsettings" id="tabSettings"></div>
+  </section>
+  <section class="panel">
+    <div class="bar"><strong>🚇 역 관리</strong> <span class="hint" style="margin:0">— 단지 비교·비교 평가·입지 분석에서 "직선거리"를 재는 기준 역입니다. 바꾸면 바로 적용됩니다.</span></div>
+    <div id="hubSettings"></div>
+  </section>
+  <section class="panel">
+    <div class="bar"><strong>백업·옮기기</strong> <span class="hint" style="margin:0">— 시세트래킹, 호가, 라벨 위치, 입지 메모, 탭 설정 등 이 브라우저에 적어 둔 모든 값이 들어갑니다.</span></div>
+    <div class="filters">
+      <button id="btnXlAll" title="보이는 탭을 차례로 열어, 화면의 표를 한 엑셀 파일(탭별 시트)에 담습니다">📥 전체 내보내기 (엑셀 한 파일)</button>
+      <button data-vault="out">코드로 내보내기</button><button data-vault="in">코드 가져오기</button>
+      <button data-vault="full" class="primary" title="이 브라우저에 적어 둔 모든 값(시세트래킹·호가·그룹핑·지도 설정·KB·저장함 …)을 파일 하나로 저장합니다">🛡 전체 백업 저장</button><button data-vault="fullrestore">전체 백업 불러오기</button>
+          <button data-vault="file">백업 파일 저장</button><button data-vault="restore">백업 파일 불러오기</button>
+      <span class="bkinfo"></span></div>
+  </section>
+  <section class="panel own-only">
+    <div class="bar"><strong>점검</strong> <span class="hint" style="margin:0">— 자료가 제대로 들어오고 있는지 (위쪽 메뉴의 🔴🟡🟢 단추와 같은 목록)</span><span class="grow"></span><button id="btnHealth">다시 확인</button></div>
+    <div class="tablewrap"><table id="hcTable"></table></div>
+  </section>
+  <section class="panel">
+    <div class="bar"><strong>단지 별칭</strong> <span class="hint" style="margin:0">— 실거래 조회에서 단지를 연 뒤 [별칭] 버튼으로 등록합니다. 검색·붙여넣기에서 이 이름으로도 찾습니다.</span></div>
+    <div class="tablewrap short"><table id="alTable"></table></div>
+  </section>
+  <section class="panel">
+    <div class="bar"><strong>호가 수정 이력</strong> <span class="hint" style="margin:0">— 이미 적은 값을 고치거나 지운 기록 (최근 400건, 이 브라우저에만 저장)</span><span class="grow"></span><button id="btnLogClear" class="danger">이력 지우기</button></div>
+    <div class="tablewrap short"><table id="logTable"></table></div>
+  </section>
+</main>
+
+<div class="modal" id="mapModal" hidden>
+  <div class="modalbox">
+    <div class="bar">
+      <strong id="mapTitle"></strong><span class="grow"></span>
+      <a id="mapNaver" target="_blank" rel="noopener" class="btn">네이버지도</a>
+      <a id="mapKakaoLink" target="_blank" rel="noopener" class="btn">카카오맵</a>
+      <a id="mapLand" target="_blank" rel="noopener" class="btn">네이버 부동산</a>
+      <button id="mapClose">닫기</button>
+    </div>
+    <div class="kmap" id="mapKakao" hidden></div>
+    <iframe id="mapFrame" title="지도" loading="lazy"></iframe>
+  </div>
+</div>
+<!-- 최근 실거래 창 -->
+<div class="modal" id="realModal" hidden>
+  <div class="modalbox">
+    <div class="bar"><strong>가장 최근 실거래가</strong><span class="hint" style="margin:0">매매는 직거래 제외</span><span class="grow"></span><button id="realClose">닫기</button></div>
+    <div class="tablewrap short"><table id="realTable"></table></div>
+  </div>
+</div>
+<!-- 코드 내보내기 / 가져오기 창 -->
+<div class="modal" id="codeModal" hidden>
+  <div class="modalbox">
+    <div class="bar"><strong id="codeTitle"></strong><span class="grow"></span><button id="codeCopy">복사</button><button class="primary" id="codeApply">가져오기</button><button id="codeClose">닫기</button></div>
+    <p class="hint" id="codeHelp"></p>
+    <textarea id="codeText" rows="9" spellcheck="false"></textarea>
+  </div>
+</div>
+<!-- 엑셀 붙여넣기 창 -->
+<div class="modal" id="pasteModal" hidden>
+  <div class="modalbox">
+    <div class="bar"><strong>엑셀에서 붙여넣기</strong><span class="grow"></span><button id="pasteCheck">① 미리보기</button><button class="primary" id="pasteApply" disabled>② 넣기</button><button id="pasteClose">닫기</button></div>
+    <p class="hint">엑셀에서 아래 순서로 된 칸을 복사해 붙여 넣으세요. 한 줄에 한 단지입니다. 지금 고른 <b>기록할 달</b>에 들어갑니다.<br>
+      <b>단지명 / 전용㎡ 또는 평형 / 매매(억) / 전세(억) / 매매 매물 수 / 전세 매물 수</b> — 예: <code>꿈마을라이프　84　9.5　5.2　12　4</code><br>
+      평형이 하나뿐인 단지는 둘째 칸을 비워도 됩니다. 평으로 적으려면 <code>34평</code>처럼 "평"을 붙이세요. 뒤쪽 칸은 없어도 됩니다.</p>
+    <textarea id="pasteText" rows="9" spellcheck="false" placeholder="여기에 붙여 넣기 (Ctrl+V)"></textarea>
+    <p class="hint" id="pasteResult"></p>
+    <div id="pastePreviewWrap" hidden>
+      <label class="inline"><input type="checkbox" id="pasteSkipWarn"> ⚠️ 표시된 줄은 넣지 않기</label>
+      <div class="tablewrap short"><table id="pastePreview"></table></div>
+    </div>
+  </div>
+</div>
+<input type="file" id="vaultFile" accept=".json" hidden>
+<input type="file" id="vaultFullFile" accept=".json" hidden>
+<div id="toast" hidden></div>
+
+<!-- 비밀번호 화면 (js/config.js 의 PASSWORD_HASH 가 비어 있으면 나타나지 않음) -->
+<div class="modal lock" id="lock" hidden>
+  <form class="modalbox small" id="lockForm">
+    <strong id="lockTitle">비밀번호를 입력하세요</strong>
+    <input type="password" id="lockInput" autocomplete="current-password" aria-label="비밀번호">
+    <button class="primary" type="submit" id="lockBtn">확인</button>
+    <p class="hint" id="lockMsg"></p>
+    <textarea id="lockOut" readonly hidden rows="2"></textarea>
+  </form>
+</div>
+
+<script src="js/config.js?v=892e0515"></script>
+<script src="js/data.js?v=394287de"></script>
+<script>
+/* 나머지 파일 읽기. 새 js 파일을 만들면 이 목록에 추가하세요. (app.js 는 항상 맨 끝)
+   · 예전: 한 파일이 다 받아져야 다음 파일을 요청 → 48번 기다림
+   · 지금: 모든 파일을 "동시에" 받기 시작하고, 실행은 목록 순서대로 (async=false)
+   · 엑셀 라이브러리(lib/xlsx.full.min.js)는 엑셀 버튼을 누를 때 needXLSX() 로 불러옵니다 */
+(function () {
+  var FILES = ['lib/chart.umd.js', 'js/safety.js', 'js/cxlabels2.js', 'js/cxlabels.js', 'js/labfree.js', 'js/labelkit.js', 'js/kakao.js', 'js/kit.js', 'js/common.js', 'js/tabgroups.js', 'js/regfix.js', 'js/home.js', 'js/trades.js', 'js/search.js', 'js/schoolkit.js', 'js/locinfo.js', 'js/compare.js', 'js/infra.js', 'js/colfilter.js', 'js/supply.js', 'js/supplymap.js', 'js/supplycmp.js', 'js/migration.js', 'js/health.js', 'js/cmdk.js', 'js/cxmap.js', 'js/tracking.js', 'js/survey.js', 'js/vault.js', 'js/grouping.js', 'js/trends.js', 'js/invest.js', 'js/chartkit.js', 'js/trkplus.js', 'js/snap.js', 'js/pmarea.js', 'js/monthly.js', 'js/sync.js', 'js/cxview.js', 'js/market.js', 'js/my.js', 'js/landbase.js', 'js/landboard.js', 'js/land.js', 'js/guide.js', 'js/maplabel.js', 'js/pricemap.js', 'js/settings.js', 'js/eval.js', 'js/view3d.js', 'js/satview.js', 'js/count.js', 'js/yard.js', 'js/yardmap.js', 'js/start.js', 'js/fbconfig.js', 'js/fbsync.js', 'js/autosync.js', 'js/access.js', 'js/people.js', 'js/alerts.js', 'js/alerts2.js', 'js/onepage.js', 'js/compare2.js', 'js/imjangmap.js', 'js/naverlink.js', 'js/naverquote.js', 'js/onepan-core.js', 'js/onepan.js', 'js/extlink.js', 'js/smapstyles.js', 'js/sisemap2.js', 'js/app.js'];
+  /* 자주 안 여는 큰 탭은 묶음에서 빼서 "그 탭을 처음 열 때" 받습니다 (scripts/build_bundle.py 가 js/lazy-탭이름.js 로 만듦).
+     ?raw=1 로 열면 위 FILES 목록대로 전부 바로 읽으므로 이 표는 쓰지 않습니다. */
+  window.LAZY_JS = { smap: ['js/smapstyles.js', 'js/sisemap2.js'], onepan: ['js/onepan-core.js', 'js/onepan.js'], onepage: ['js/onepage.js'], imjangmap: ['js/imjangmap.js'], yardmap: ['js/yardmap.js'], yard: ['js/yard.js'], cmp2: ['js/compare2.js'] };
+  window.LAZY_RAW = RAW;
+  var RAWJS = FILES.filter(function (f) { return f.indexOf('js/') === 0; });
+  var LIBS = FILES.filter(function (f) { return f.indexOf('js/') !== 0; });
+  function add(src, async, onerror) {
+    var s = document.createElement('script'); s.src = src; s.async = async; if (onerror) s.onerror = onerror;
+    document.body.appendChild(s); return s;
+  }
+  function fail(f) { return function () { document.body.insertAdjacentHTML('afterbegin', '<p style="padding:20px;color:#f66">' + f + ' 파일을 읽지 못했습니다. 파일이 모두 올라갔는지 확인하세요.</p>'); }; }
+  function loadRaw() { RAWJS.forEach(function (f) { add(f, false, fail(f)); }); }
+  /* 1) 저장소가 준비되는 동안 미리 받아 두기 (묶음 파일이면 1~2개만) */
+  (RAW ? FILES : LIBS.concat(['js/bundle.js?v=' + BUILD])).forEach(function (f) { var l = document.createElement('link'); l.rel = 'preload'; l.as = 'script'; l.href = f; document.head.appendChild(l); });
+  /* 2) 저장소(Store)가 준비되면 실행: 묶음(js/bundle.js) 한 개 → 못 읽으면 예전처럼 원본 파일을 목록 순서대로 */
+  Store.ready().then(function () {
+    LIBS.forEach(function (f) { add(f, false, fail(f)); });
+    if (RAW) return loadRaw();
+    add('js/bundle.js?v=' + BUILD, false, loadRaw);
+  });
+})();
+</script>
 </body>
 </html>
