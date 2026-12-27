@@ -5,12 +5,65 @@ const SIDO_SHORT = { "서울특별시":"서울","부산광역시":"부산","대�
 const BY_CODE = new Map(REGIONS.map((r) => [r[0], r]));
 const COUNT = REGIONS.reduce((m, r) => (m[r[2]] = (m[r[2]] || 0) + 1, m), {});
 
+// ───────── 바뀐 행정구역 · 시 전체 ─────────
+// 일반구가 있는 시(안양시·수원시 …): 구 코드 앞 네 자리 + 0 = 시 코드 (41173 → 41170)
+const CITY = new Map();
+REGIONS.forEach(([code, sido, sgg]) => {
+  if (!sgg.includes(" ")) return;
+  const cc = code.slice(0, 4) + "0";
+  if (!CITY.has(cc)) CITY.set(cc, [cc, sido, sgg.split(" ")[0]]);
+});
+// 2026년에 나뉘거나 합쳐진 곳의 옛 구 (옛 코드 → 시도, 이름)
+const OLD = new Map([["28110", ["인천광역시", "중구"]], ["28140", ["인천광역시", "동구"]], ["28260", ["인천광역시", "서구"]]]);
+// 새 구 → 옛 구 (옛 이름으로 된 자료를 같이 보여 줄 때)
+const OLD_OF = { "28125": ["28110", "28140"], "28155": ["28110"], "28275": ["28260"], "28290": ["28260"] };
+// 번호만 바뀐 곳 (광주·전남 → 12xxx, 강원 42 → 51, 전북 45 → 52, 군위 → 대구, 미추홀)
+const RENUM = {
+  "29110": "12210", "29140": "12240", "29155": "12270", "29170": "12300", "29200": "12330",
+  "46110": "12110", "46130": "12130", "46150": "12150", "46170": "12170", "46230": "12190", "46710": "12710", "46720": "12720", "46730": "12730",
+  "46770": "12740", "46780": "12750", "46790": "12760", "46800": "12770", "46810": "12780", "46820": "12790", "46830": "12800", "46840": "12810",
+  "46860": "12820", "46870": "12830", "46880": "12840", "46890": "12850", "46900": "12860", "46910": "12870", "47720": "27720", "28170": "28177"
+};
+export const cityOf = (code) => { const r = BY_CODE.get(code); return r && r[2].includes(" ") ? code.slice(0, 4) + "0" : ""; };
+export const isRegion = (code) => BY_CODE.has(code);
+export const cityList = () => [...CITY.values()];
+export const oldList = () => [...OLD.entries()].map(([c, [sd, nm]]) => [c, sd, nm]);
+// 이 지역을 골랐을 때 같이 보여 줄 줄의 코드 (자기 구, 시 전체, 옛 구)
+export function kinCodes(code) {
+  const out = [code];
+  const c = cityOf(code); if (c) out.push(c);
+  (OLD_OF[code] || []).forEach((x) => out.push(x));
+  return out;
+}
+// 옛 지역 번호 → 지금 번호 (바뀌지 않았으면 그대로, 모르면 "")
+export function nowCode(code) {
+  const c = String(code || "").slice(0, 5);
+  if (BY_CODE.has(c)) return c;
+  if (RENUM[c]) return RENUM[c];
+  const n = c.startsWith("42") ? "51" + c.slice(2) : c.startsWith("45") ? "52" + c.slice(2) : "";
+  return BY_CODE.has(n) ? n : "";
+}
+// 학교 자료처럼 옛 이름으로 된 표에서 찾을 이름들 → [[시도, 군구, 옛 구 전체인지]]
+const SCHOOL_OLD = {
+  "28125": [["인천", "중구"], ["인천", "동구"]], "28155": [["인천", "중구"]], "28275": [["인천", "서구"]], "28290": [["인천", "서구"]],
+  "41591": [["경기", "화성시"]], "41593": [["경기", "화성시"]], "41595": [["경기", "화성시"]], "41597": [["경기", "화성시"]],
+  "43113": [["충북", "청주시 흥적구"]], "27720": [["경북", "군위군"]], "26380": [["부산", "사상구"]], "26530": [["부산", "사상구"]]
+};
+// 원래 자료에서 두 구가 한 이름으로 섞여 있는 곳 (부산 사하구 학교가 사상구로 적혀 있음)
+export const schoolMix = (code) => (code === "26380" || code === "26530" ? "사상구·사하구" : "");
+export function oldSchoolNames(code) { return SCHOOL_OLD[code] || []; }
+export const isSplitGu = (code) => !!OLD_OF[code] || /^4159[1357]$/.test(code);
+
 // 화면에 보이는 지역 이름 (이름이 겹치는 '중구' 등은 앞에 시도를 붙임)
 export function regionLabel(code) {
   if (!code) return "";
   if (code === "ALL") return "지역 무관";
   const r = BY_CODE.get(code);
-  if (!r) return code;
+  if (!r) {
+    if (CITY.has(code)) return `${CITY.get(code)[2]} 전체`;
+    if (OLD.has(code)) return `${SIDO_SHORT[OLD.get(code)[0]]} ${OLD.get(code)[1]}(옛)`;
+    return code;
+  }
   return COUNT[r[2]] > 1 ? `${SIDO_SHORT[r[1]] || r[1]} ${r[2]}` : r[2];
 }
 export function regionFull(code) {

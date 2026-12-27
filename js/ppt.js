@@ -1,0 +1,404 @@
+// ⬇ 임보 → PPT — 에버그로우 양식 (16:9 · 남색 제목띠 · 이사만루체)
+// 글이 길면 먼저 글씨를 조금 줄이고, 그래도 넘치면 "(계속)" 장으로 나눔 (슬라이드 밖으로 잘리지 않게 줄 수를 미리 잼)
+import { todayKST } from "./backup.js";
+import { regionLabel } from "./regions.js";
+import { tocOf, allSlides, repSec, flagsOf, zonesOf, zoneKey, gradeRows, top3All, autoHas, hasGrade, hasContent, kwOf, soloName, SPECIAL, ZONE_FIELDS, LIKES, ANAL, GRADE_FILL,
+  T3_COLS, T3_RATE, JH_COLS, itemText, itemSrc, itemRows, MARK_RE, stripMarks } from "./report.js";
+
+const NAVY = "002060", INK = "111111", MUTE = "7F7F7F", PINK = "FFCCCC";
+const FONT = "이사만루체 Light", FONTB = "이사만루체 Medium", FCOVER = "더잠실 4 Medium";
+const W = 13.33, TOP = 0.85, BOTTOM = 6.95;       // 글이 들어갈 수 있는 위·아래 끝 (인치)
+
+// ───────── 도구 불러오기 ─────────
+let pptReady = null;
+export function loadPPT() {
+  if (window.PptxGenJS) return Promise.resolve();
+  if (!pptReady) pptReady = new Promise((ok, bad) => {
+    const s = document.createElement("script");
+    s.src = "https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js";
+    s.onload = ok; s.onerror = () => { pptReady = null; bad(new Error("PPT 도구를 불러오지 못했어요. 인터넷 연결을 확인해 주세요")); };
+    document.head.appendChild(s);
+  });
+  return pptReady;
+}
+
+// ───────── 글 크기 재기 ─────────
+const LINE = 1.35;                                 // 줄 간격 (글씨 크기의 배수) — PPT에도 같은 값으로 넣어서 글꼴이 달라도 높이가 같음
+let cx = null; const emMemo = new Map();
+function em(ch) {                                  // 글자 하나의 너비 (글씨 크기 = 1)
+  let w = emMemo.get(ch);
+  if (w === undefined) {
+    if (!cx) { cx = document.createElement("canvas").getContext("2d"); cx.font = `100px "${FONT}","Pretendard","Malgun Gothic",sans-serif`; }
+    w = cx.measureText(ch).width / 100;
+    if (/[ㄱ-ㅎ가-힣一-龥]/.test(ch)) w = Math.max(w, 0.93);   // 다른 글꼴로 열려도 넘치지 않게 넉넉히
+    emMemo.set(ch, w);
+  }
+  return w;
+}
+const strW = (t, pt) => { let w = 0; for (const ch of t) w += em(ch); return (w * pt) / 72 * 1.02; };
+// 너비 w(인치) 안에서 몇 줄이 되는지 (어절 단위로 넘김)
+export function countLines(text, pt, w) {
+  let lines = 0;
+  String(text).split("\n").forEach((ln) => {
+    let x = 0; lines++;
+    const sp = strW(" ", pt);
+    ln.split(" ").forEach((word, i) => {
+      const ww = strW(word, pt);
+      if (x && x + sp + ww > w) { lines++; x = 0; } else if (i) x += sp;
+      if (ww > w) { let y = x; for (const ch of word) { const c = strW(ch, pt); if (y + c > w) { lines++; y = 0; } y += c; } x = y; } else x += ww;
+    });
+  });
+  return Math.max(1, lines);
+}
+const BUL = /^\s*[·•\-▪]\s*/, INDENT = 0.375;      // 글머리표 들여쓰기 (인치)
+const paras = (txt) => String(txt || "").replace(/\s+$/, "").replace(/^\n+/, "").split("\n").map((t) => ({ t: t.replace(BUL, ""), bul: BUL.test(t) }));
+const lineH = (pt) => (pt * LINE) / 72;
+const paraH = (p, pt, w, after) => countLines(stripMarks(p.t) || " ", pt, w - (p.bul ? INDENT : 0)) * lineH(pt) + after / 72;
+const allH = (ps, pt, w, after) => ps.reduce((a, p) => a + paraH(p, pt, w, after), 0);
+// 높이 h 안에 들어가는 만큼 떼어 냄 → [들어간 것, 남은 것]
+function take(ps, pt, w, h, after) {
+  let used = 0;
+  for (let i = 0; i < ps.length; i++) {
+    const ph = paraH(ps[i], pt, w, after);
+    if (used + ph - after / 72 <= h + 0.01) { used += ph; continue; }
+    const room = Math.floor((h - used) / lineH(pt));
+    if (i > 0 && (room < 3 || countLines(ps[i].t, pt, w) < 6)) return [ps.slice(0, i), ps.slice(i)];
+    if (room < 1) return [ps.slice(0, Math.max(1, i)), ps.slice(Math.max(1, i))];
+    // 한 문단이 아주 길면 글자를 나눔
+    const p = ps[i], src = stripMarks(p.t); let n = src.length;
+    while (n > 10 && countLines(src.slice(0, n), pt, w - (p.bul ? INDENT : 0)) > room) n = Math.floor(n * 0.92);
+    const cut = src.lastIndexOf(" ", n) > n * 0.6 ? src.lastIndexOf(" ", n) : n;
+    return [[...ps.slice(0, i), { ...p, t: src.slice(0, cut) }], [{ t: src.slice(cut).trim(), bul: false }, ...ps.slice(i + 1)].filter((x) => x.t || x.bul)];
+  }
+  return [ps, []];
+}
+const bestPt = (sizes, ok) => sizes.find(ok) || sizes[sizes.length - 1];
+
+// 글 → PPT 글조각 (==형광== !!빨강!! · 글머리표)
+function markRuns(line, base) {
+  const out = line.split(MARK_RE).filter((p) => p !== "").map((p) => {
+    if (/^==.+==$/.test(p)) return { text: p.slice(2, -2), options: { ...base, highlight: "FFFF00", ...(base.color === "FFFFFF" ? { color: "111111" } : {}) } };
+    if (/^!!.+!!$/.test(p)) return { text: p.slice(2, -2), options: { ...base, color: base.color === "FFFFFF" ? "FF6B6B" : "FF0000", bold: true } };
+    return { text: p, options: { ...base } };
+  });
+  return out.length ? out : [{ text: " ", options: { ...base } }];
+}
+function runsOf(ps, pt, after, o = {}) {
+  const out = [];
+  ps.forEach((p) => {
+    const rs = markRuns(p.t || " ", { fontSize: pt, color: o.color || INK, fontFace: o.font || FONT, lineSpacing: Math.round(pt * LINE * 10) / 10, paraSpaceAfter: after, ...(o.before ? { paraSpaceBefore: o.before } : {}) });
+    if (p.bul) rs[0].options = { ...rs[0].options, bullet: { code: "25AA" } };
+    rs[rs.length - 1].options = { ...rs[rs.length - 1].options, breakLine: true };
+    out.push(...rs);
+  });
+  return out;
+}
+
+// ───────── 표 ─────────
+const CPAD = 0.2;                                   // 칸 안쪽 좌우 여백 합
+const cell = (t, o = {}) => ({ text: String(t ?? ""), options: { align: "center", valign: "middle", ...o } });
+const rowHOf = (row, colW, pt, min) => Math.max(min, Math.max(...row.map((c, j) => countLines(stripMarks(typeof c === "string" ? c : c.text), (c.options && c.options.fontSize) || pt, colW[j] - CPAD) * ((c.options && c.options.fontSize) || pt) * 1.38 / 72)) + 0.12);
+// 내용 길이에 맞춰 열 너비 나누기
+function fitCols(headers, rows, total, pt) {
+  const need = headers.map((h, j) => {
+    const vals = rows.slice(0, 60).map((r) => strW(String(r[j] ?? ""), pt)).sort((a, b) => b - a);
+    const typical = vals.length ? vals[Math.floor(vals.length * 0.1)] : 0;
+    return Math.min(4.2, Math.max(strW(String(h), pt), typical, 0.35) + CPAD + 0.08);
+  });
+  const sum = need.reduce((a, b) => a + b, 0);
+  return need.map((n) => (n / sum) * total);
+}
+
+// ───────── 만들기 ─────────
+// pics: { 칸이름: {data, w, h} } · 돌려주는 값: { region, slides, more: {슬라이드id: 장 수} }
+export function buildPPT(r, P, pics = {}) {
+  P.layout = "LAYOUT_WIDE"; P.author = "에버그로우"; P.title = r.title || "임장보고서";
+  let made = 0; const more = {};
+  const newSlide = () => { made++; return P.addSlide(); };
+  const region = regionLabel(r.region) || "";
+  const [yy, mm] = (r.ym || todayKST().slice(0, 7)).split("-");
+  // 내보낼 슬라이드 고르기: 자료·글이 있거나 ⬜ 빈 자리
+  const plan = tocOf(r).map((ch) => ({ ch, slides: ch.slides.filter((sl) => sl.blank || hasContent(r, sl) || pics["sl:" + sl.id]) })).filter((x) => x.slides.length);
+  // 붙인 그림: 상자 안에 비율 유지해서 가운데 놓기
+  const putPic = (sl, key, x, y, w, h) => {
+    const pc = pics[key]; if (!pc) return false;
+    const k = Math.min(w / pc.w, h / pc.h), iw = pc.w * k, ih = pc.h * k;
+    sl.addImage({ data: pc.data, x: x + (w - iw) / 2, y: y + (h - ih) / 2, w: iw, h: ih });
+    return true;
+  };
+  let n = 0; const num = {}; plan.forEach(({ ch }) => { num[ch.id] = ch.num ? ++n : null; });
+  const chName = (ch) => (num[ch.id] ? `${num[ch.id]}. ` : "") + ch.name;
+  const barTitle = (ch, sl) => (soloName(ch, sl) ? chName(ch) : `${chName(ch)}  │  ${sl.name}`);
+  const page = (title) => {
+    const sl = newSlide();
+    sl.background = { color: "FFFFFF" };
+    sl.addShape(P.ShapeType.rect, { x: 0, y: 0, w: W, h: 0.55, fill: { color: NAVY }, line: { color: NAVY } });
+    const pt = bestPt([20, 18, 16, 14], (x) => strW(title, x) <= W - 0.7);
+    sl.addText(title, { x: 0.3, y: 0, w: W - 0.6, h: 0.55, fontSize: pt, color: "FFFFFF", fontFace: FONTB, valign: "middle", margin: 0 });
+    return sl;
+  };
+  const cont = (id, title) => { more[id] = (more[id] || 1) + 1; return page(title + " (계속)"); };
+  const foot = (sl, srcs) => {
+    const u = [...new Set(srcs.filter(Boolean))]; if (!u.length) return;
+    let t = "출처: " + u.join(" · ");
+    if (countLines(t, 9, W - 0.6) > 2) { while (t.length > 20 && countLines(t + "…", 9, W - 0.6) > 2) t = t.slice(0, Math.floor(t.length * 0.95)); t += "…"; }
+    const two = countLines(t, 9, W - 0.6) > 1;
+    sl.addText(t, { x: 0.3, y: two ? 7.0 : 7.08, w: W - 0.6, h: two ? 0.42 : 0.32, fontSize: 9, color: MUTE, fontFace: FONT, margin: 0, valign: "top" });
+  };
+  const put = (sl, ps, pt, after, x, y, w, h, o = {}) => sl.addText(runsOf(ps, pt, after, o), { x, y, w, h, valign: "top", margin: 0 });
+  const dashed = (sl, x, y, w, h, msg) => {
+    sl.addShape(P.ShapeType.rect, { x, y, w, h, fill: { color: "FFFFFF" }, line: { color: "A6A6A6", width: 1.25, dashType: "dash" } });
+    sl.addText(msg, { x, y, w, h, align: "center", valign: "middle", fontSize: 16, color: "A6A6A6", fontFace: FONT });
+  };
+  const GRID = { border: { type: "solid", pt: 0.75, color: "7F7F7F" }, autoPage: false, fontFace: FONT, color: INK, valign: "middle" };
+
+  // 표지 — 로고 없이, 분홍 띠
+  const cv = newSlide();
+  cv.background = { color: "FFFFFF" };
+  cv.addShape(P.ShapeType.rect, { x: 0, y: 2.31, w: W, h: 2.63, fill: { color: PINK }, line: { color: PINK } });
+  cv.addText([{ text: `${yy.slice(2)}년 ${+mm}월 임장보고서`, options: { fontSize: 60, breakLine: true } }, { text: "에버그로우", options: { fontSize: 36 } }],
+    { x: 0, y: 2.31, w: W, h: 2.63, align: "center", valign: "middle", color: INK, fontFace: FCOVER, paraSpaceAfter: 6 });
+  if (region) cv.addText(region, { x: 0, y: 5.2, w: W, h: 0.5, align: "center", fontSize: 20, color: "595959", fontFace: FONT });
+
+  // 목차 — 장(굵게) + 슬라이드(회색), 두 칸
+  const tc = page("목차");
+  const half = Math.ceil(plan.reduce((a, x) => a + 1 + x.slides.length * 0.6, 0) / 2);
+  let acc = 0; const cols = [[], []];
+  plan.forEach((x) => { cols[acc < half ? 0 : 1].push(x); acc += 1 + x.slides.length * 0.6; });
+  cols.forEach((col, ci) => {
+    if (!col.length) return;
+    const runs = [];
+    col.forEach(({ ch, slides }) => {
+      runs.push({ text: chName(ch), options: { fontSize: 20, fontFace: FONTB, color: NAVY, breakLine: true, paraSpaceBefore: 8 } });
+      if (!(slides.length === 1 && soloName({ ...ch, slides }, slides[0]))) runs.push({ text: slides.map((s) => s.name).join(" · "), options: { fontSize: 13, fontFace: FONT, color: MUTE, breakLine: true, indentLevel: 1 } });
+    });
+    tc.addText(runs, { x: 0.8 + ci * 6.1, y: 0.95, w: 5.8, h: 6.0, valign: "top", margin: 0 });
+  });
+
+  // 등급 머리: [등급 A] #키워드 #키워드 #키워드 / 근거
+  function gradeHead(sl, s) {
+    if (s.grade) {
+      sl.addShape(P.ShapeType.roundRect, { x: 0.5, y: 0.75, w: 1.25, h: 0.55, rectRadius: 0.08, fill: { color: GRADE_FILL[s.grade] }, line: { color: "000000", width: 1 } });
+      sl.addText(`등급 ${s.grade}`, { x: 0.5, y: 0.75, w: 1.25, h: 0.55, align: "center", valign: "middle", fontSize: 18, fontFace: FONTB, color: "000000", margin: 0 });
+    }
+    const x = s.grade ? 1.95 : 0.5, kws = kwOf(s), why = String(s.reason || "").trim();
+    if (kws.length) sl.addText(kws.map((v) => `#${v}`).join("   "), { x, y: 0.72, w: W - x - 0.5, h: 0.36, fontSize: 16, fontFace: FONTB, color: NAVY, margin: 0, valign: "middle" });
+    if (why) sl.addText(markRuns(why, { fontSize: 12, fontFace: FONT, color: "404040" }), { x, y: kws.length ? 1.08 : 0.75, w: W - x - 0.5, h: 0.32, margin: 0, valign: "middle" });
+    return 1.55;
+  }
+  // 자동 표 → { head, rows, colW }
+  function autoRows(slDef, s) {
+    const a = flagsOf(slDef).auto, BLK = { bold: true, color: "FFFFFF", fill: { color: "000000" } }, YEL = { bold: true, color: "000000", fill: { color: "FFF2CC" } }, B = { fontFace: FONTB };
+    const has = (t) => String(t.name || "").trim();
+    if (a === "grades") return { colW: [1.9, 1.1, 4.0, W - 8], head: ["구분", "등급", "핵심 키워드", "근거"].map((t) => cell(t, BLK)),
+      rows: gradeRows(r).map(({ sl: g, s: gs }) => [cell(g.name, B), cell(gs.grade || "-", { bold: true, fontSize: 16, fill: { color: GRADE_FILL[gs.grade] || "FFFFFF" } }), cell(kwOf(gs).map((v) => "#" + v).join("  ")), cell(stripMarks(gs.reason || ""), { align: "left" })]) };
+    if (a === "top3") return { colW: [0.9, 1.75, 0.7, 1.3, 0.72, 0.72, 0.72, 0.82, 2.3, W - 1 - 9.93], head: ["우선순위", ...T3_COLS.map(([, nm]) => nm)].map((t) => cell(t, YEL)),
+      rows: (s.top3 || []).filter(has).map((t, i) => [cell(i + 1, { bold: true, fontSize: 16, fill: { color: "FFFF00" } }), ...T3_COLS.map(([k]) => cell(t[k] || "", k === "note" || k === "risk" ? { align: "left" } : k === "name" ? B : T3_RATE.has(k) ? { fontSize: 14 } : {}))]) };
+    if (a === "jeohwan") return { colW: [2.4, 1.1, 1.1, 1.1, 1.1, W - 7.8], head: JH_COLS.map(([, nm]) => cell(nm, YEL)),
+      rows: (s.jh || []).filter(has).map((t) => JH_COLS.map(([k]) => cell(t[k] || "", k === "note" ? { align: "left" } : k === "name" ? B : T3_RATE.has(k) ? { fontSize: 14 } : {}))) };
+    if (a === "zonepref") return { colW: [1.0, 2.0, (W - 4) / 3, (W - 4) / 3, (W - 4) / 3], head: ["우선순위", "생활권", "상", "중", "하"].map((t) => cell(t, BLK)),
+      rows: zonesOf(r).map((z, i) => [cell(i + 1, { bold: true, fill: { color: "FFFF00" } }), cell(z.name, B), ...LIKES.map(([f]) => cell(z[f] || ""))]) };
+    if (a === "priority") return { colW: [1.8, 0.8, 2.6, 2.0, W - 8.2], head: ["구분", "순위", "단지", "매매/전세", "한줄 판단"].map((t) => cell(t, YEL)),
+      rows: top3All(r).map((t) => [cell(t.from), cell(t.prio, { bold: true, fill: { color: "FFFF00" } }), cell(t.name + (t.size ? ` (${t.size})` : ""), B), cell(t.price || ""), cell(t.note || "", { align: "left" })]) };
+    return null;
+  }
+  // 표를 그리고 [표 아래 y, 남은 줄] 을 돌려줌
+  function drawTable(sl, t, y0, pt = 12, min = 0.42) {
+    const hh = rowHOf(t.head, t.colW, pt, min); let y = y0 + hh, i = 0; const hs = [hh];
+    while (i < t.rows.length) { const h = rowHOf(t.rows[i], t.colW, pt, min); if (i && y + h > BOTTOM + 0.05) break; hs.push(h); y += h; i++; }
+    sl.addTable([t.head, ...t.rows.slice(0, i)], { x: t.x ?? 0.5, y: y0, w: t.w ?? W - 1, colW: t.colW, rowH: hs, fontSize: pt, ...GRID });
+    return [y, t.rows.slice(i)];
+  }
+
+  // ── 슬라이드 통째로 그리는 자동 양식 (시장상황 · 생활권 · 시세지도 · 단지분석) ──
+  function special(a, slDef, s, title) {
+    const zs = zonesOf(r), id = slDef.id;
+    if (a === "market") {
+      const t = `${yy.slice(2)}년 ${+mm}월 ${slDef.ch.name.includes("시장") ? slDef.ch.name : "시장상황 정리"}`;
+      const HEAD = 0.55, PAD = 0.1, GAP = 0.15, area = BOTTOM - 0.8, iw = W - 1.4;
+      const box = (sl, y, h, head, ps, pt) => {
+        sl.addShape(P.ShapeType.rect, { x: 0.5, y, w: W - 1, h, fill: { color: "FFFFFF" }, line: { color: NAVY, width: 1.25 } });
+        sl.addText(head, { x: 0.7, y: y + 0.08, w: iw, h: 0.42, fontSize: 16, fontFace: FONTB, color: NAVY, margin: 0 });
+        if (ps.length) put(sl, ps, pt, 4, 0.7, y + HEAD, iw, h - HEAD - PAD);
+      };
+      const H1 = "👀 본 것 (Fact & Summary)", H2 = "💡 느낀 것";
+      let f = String(s.fact || "").trim() ? paras(s.fact) : [], g = String(s.feel || "").trim() ? paras(s.feel) : [];
+      const need = (ps, pt) => HEAD + PAD + (ps.length ? allH(ps, pt, iw, 4) : 0.3);
+      const pt = bestPt([13, 12, 11, 10.5], (x) => need(f, x) + need(g, x) + GAP <= area);
+      let first = true;
+      do {
+        const sl = first ? page(t) : cont(id, t); first = false;
+        const nf = need(f, pt), ng = need(g, pt);
+        if (more[id] && !f.length && ng <= area) { box(sl, 0.8, Math.max(ng, 1.4), H2, g, pt); g = []; }   // 뒷장에 '느낀 것'만 남았을 때
+        else if (nf + ng + GAP <= area) {              // 둘 다 들어감: 남는 자리는 '본 것' 에 더 줌
+          const extra = area - GAP - nf - ng, h2 = Math.max(ng + extra * 0.35, Math.min(1.4, area - GAP - nf));
+          box(sl, 0.8, area - GAP - h2, H1, f, pt); box(sl, 0.8 + area - h2, h2, H2, g, pt);
+          f = []; g = [];
+        } else if (f.length) { const [a1, rest] = take(f, pt, iw, area - HEAD - PAD, 4); box(sl, 0.8, area, H1, a1, pt); f = rest; }
+        else { const [a1, rest] = take(g, pt, iw, area - HEAD - PAD, 4); box(sl, 0.8, area, H2, a1, pt); g = rest; }
+        foot(sl, s.items.map(itemSrc));
+      } while (f.length || g.length);
+      return;
+    }
+    if (a === "zones") {
+      const sl = page(title);
+      if (!putPic(sl, "zmap", 0.5, TOP, 6.6, 6.1)) dashed(sl, 0.5, TOP, 6.6, 6.1, "생활권 지도를 붙여 주세요");
+      const H = { bold: true, color: "FFFFFF", fill: { color: "000000" } }, tw = W - 7.85;
+      const t = { x: 7.35, w: tw, colW: [0.7, 2.0, tw - 2.7], head: ["순위", "생활권", "생활권 대장"].map((x) => cell(x, H)),
+        rows: zs.map((z, i) => [cell(i + 1, { bold: true, fill: { color: "FFFF00" } }), cell(z.name, { fontFace: FONTB }), cell(z.leader || "")]) };
+      const [, rest] = drawTable(sl, t, TOP, zs.length > 13 ? 10 : 12, zs.length > 13 ? 0.32 : 0.42);
+      if (rest.length) drawTable(cont(id, title), { ...t, x: 0.5, w: W - 1, colW: [1, 4, W - 6], rows: rest }, TOP);
+      return;
+    }
+    if (a === "sisemap") zs.forEach((z, i) => {
+      const t = `${title}  —  ${z.name}`, sl = page(t);
+      if (!putPic(sl, "sise:" + zoneKey(z), 0.5, TOP, 7.9, 6.1)) dashed(sl, 0.5, TOP, 7.9, 6.1, `${z.name} 시세지도를 붙여 주세요`);
+      const px = 8.6, pw = W - px - 0.5, iw = pw - 0.3;
+      sl.addShape(P.ShapeType.rect, { x: px, y: TOP, w: pw, h: 6.1, fill: { color: "000000" }, line: { color: "000000" } });
+      const ls = [{ t: `우선순위 ${i + 1}`, bul: false, hd: true }];
+      const add = (head, body) => { ls.push({ t: head, bul: false, hd: true }); ls.push(...paras(body).map((x) => ({ ...x, bul: false, t: (x.bul ? "· " : "") + x.t }))); };
+      ZONE_FIELDS.forEach(([f, nm]) => { if (String(z[f] || "").trim()) add(nm, z[f]); });
+      const lk = LIKES.filter(([f]) => String(z[f] || "").trim()).map(([f, nm]) => `${nm}: ${z[f]}`); if (lk.length) add("단지 선호도", lk.join("\n"));
+      const H = (x) => allH(ls, x, iw, 3) + ls.filter((l) => l.hd).length * 0.09;
+      const pt = bestPt([12, 11, 10, 9.5], (x) => H(x) <= 5.9);
+      const draw = (s2, part, x, w, h) => {
+        const runs = []; part.forEach((l) => runs.push(...runsOf([l], l.hd ? pt + 1 : pt, 3, l.hd ? { color: "FFFF00", font: FONTB, before: 6 } : { color: "FFFFFF" })));
+        s2.addText(runs, { x, y: TOP + 0.1, w, h, valign: "top", margin: 0 });
+      };
+      const [p1, rest] = take(ls, pt, iw, 5.6, 5);
+      draw(sl, p1, px + 0.15, iw, 5.9);
+      if (rest.length) { const s2 = cont(id, t); s2.addShape(P.ShapeType.rect, { x: 0.5, y: TOP, w: W - 1, h: 6.1, fill: { color: "000000" }, line: { color: "000000" } }); draw(s2, rest, 0.7, W - 1.4, 5.9); }
+    });
+    if (a === "zoneanal") zs.forEach((z) => {
+      const t = `${title}  —  ${z.name}`, bw = (W - 1.2) / 2, iw = bw - 0.3, HD = 0.42, area = BOTTOM - TOP - 0.2;
+      let left = ANAL.map(([f]) => (String(z[f] || "").trim() ? paras(z[f]) : []));
+      const need = (ps, pt) => HD + 0.2 + (ps.length ? allH(ps, pt, iw, 4) : 0.4);
+      const rowsNeed = (pt) => [Math.max(need(left[0], pt), need(left[1], pt)), Math.max(need(left[2], pt), need(left[3], pt))];
+      const pt = bestPt([13, 12, 11, 10], (x) => { const [p, q] = rowsNeed(x); return p + q <= area; });
+      let first = true;
+      do {
+        const sl = first ? page(t) : cont(id, t); first = false;
+        const [n1, n2] = rowsNeed(pt);
+        const h1 = n1 + n2 <= area ? Math.min(area - 1.3, Math.max(1.3, n1 + ((area - n1 - n2) * n1) / (n1 + n2))) : Math.min(area - 1.3, Math.max(1.3, n1 <= area / 2 ? n1 : n2 <= area / 2 ? area - n2 : area / 2));
+        const hs = [h1, area - h1];
+        left = left.map((ps, j) => {
+          const x = 0.5 + (j % 2) * (bw + 0.2), row = Math.floor(j / 2), y = TOP + (row ? h1 + 0.2 : 0), h = hs[row];
+          sl.addShape(P.ShapeType.rect, { x, y, w: bw, h, fill: { color: "FFFFFF" }, line: { color: "7F7F7F", width: 1 } });
+          sl.addShape(P.ShapeType.rect, { x, y, w: bw, h: HD, fill: { color: NAVY }, line: { color: NAVY } });
+          sl.addText(ANAL[j][1], { x: x + 0.15, y, w: iw, h: HD, fontSize: 14, fontFace: FONTB, color: "FFFFFF", valign: "middle", margin: 0 });
+          if (!ps.length) return [];
+          const [a1, rest] = take(ps, pt, iw, h - HD - 0.15, 4);
+          put(sl, a1, pt, 4, x + 0.15, y + HD + 0.08, iw, h - HD - 0.12);
+          return rest;
+        });
+      } while (left.some((ps) => ps.length));
+    });
+  }
+
+  // ── 보통 슬라이드 ──
+  plan.forEach(({ ch, slides }) => slides.forEach((sl0) => {
+    const slDef = { ...sl0, ch }, id = slDef.id, s = repSec(r, id), title = barTitle(ch, slDef);
+    const charts = s.items.filter((it) => it.kind === "snap" && it.chart);
+    const tables = s.items.filter((it) => it.kind === "table");
+    const others = s.items.filter((it) => !(it.kind === "snap" && it.chart) && it.kind !== "table");
+    const srcs = (s.items.length === others.length ? s.items : others).map(itemSrc), txt = String(s.text || "").trim();
+    const fl = flagsOf(slDef), gHas = fl.grade && hasGrade(s);
+    let aHas = autoHas(r, slDef), skipMain = false, lead = false;
+    const headY = (sl) => { if (!lead) return TOP; lead = false; return gradeHead(sl, s); };
+    const picKey = "sl:" + id, pic = pics[picKey]; let picUsed = false;
+    if (aHas && SPECIAL.has(fl.auto)) { special(fl.auto, slDef, s, title); aHas = false; skipMain = !txt && !others.length && !gHas; }
+
+    if (!skipMain && slDef.blank) {                 // ⬜ 빈 자리 (그림을 붙였으면 그림)
+      const sl = page(title), ps = txt ? paras(txt) : [];
+      const pt = ps.length ? bestPt([13, 12, 11, 10], (x) => allH(ps, x, W - 1.4, 4) <= 2.2) : 12, th = ps.length ? Math.min(2.4, allH(ps, pt, W - 1.4, 4)) : 0;
+      if (pic) { if (ps.length) put(sl, ps, pt, 4, 0.5, 0.8, W - 1, th); const y = ps.length ? 0.95 + th : TOP; putPic(sl, picKey, 0.5, y, W - 1, BOTTOM - y); picUsed = true; }
+      else { dashed(sl, 0.5, 0.9, W - 1, 6.0, "이 자리는 PPT에서 직접 채워 주세요"); if (ps.length) put(sl, ps, pt, 4, 0.8, 1.05, W - 1.6, th); }
+      foot(sl, srcs);
+    } else if (!skipMain && gHas && !txt && !others.length && !aHas && !pic && (charts.length || tables.length)) lead = true;
+    else if (!skipMain && (txt || others.length || gHas || aHas || pic || (!charts.length && !tables.length))) {
+      let sl = page(title), y = TOP;
+      if (gHas) y = gradeHead(sl, s);
+      if (aHas) {
+        const t = autoRows(slDef, s);
+        if (t && t.rows.length) { let rest; [y, rest] = drawTable(sl, t, y); while (rest.length) { foot(sl, srcs); sl = cont(id, title); [y, rest] = drawTable(sl, { ...t, rows: rest }, TOP); } y += 0.25; }
+      }
+      let ps = txt ? paras(txt) : [];
+      let its = others.map((it) => { const t = stripMarks(itemText(it)).replace(/\s*\n\s*/g, " / "); return { t: (it.ref ? "[참고] " : "") + (t.length > 170 ? t.slice(0, 170) + "…" : t), bul: true, ref: !!it.ref }; });
+      if (!ps.length && !its.length && pic && !gHas && !aHas) { putPic(sl, picKey, 0.5, y, W - 1, BOTTOM - y); picUsed = true; }
+      if ((ps.length || its.length) && BOTTOM - y < 1.1) { foot(sl, srcs); sl = cont(id, title); y = TOP; }
+      const LW = 6.6, IX = 7.35, IW = W - 7.85;
+      const pages = (x) => { let a = ps, b = its, top = y, n = 1; for (;;) { const hh = BOTTOM - top, both = a.length && b.length; if (a.length) a = take(a, x, both ? LW : W - 1, hh, 6)[1]; if (b.length) b = take(b, 12, (both ? IW : W - 1) - 0.3, hh - 0.25, 6)[1]; if ((!a.length && !b.length) || n > 30) return n; n++; top = TOP; } };
+      let pt = bestPt([15, 14, 13, 12], (x) => !ps.length || allH(ps, x, its.length ? LW : W - 1, 6) <= BOTTOM - y);
+      if (ps.length && pt === 12 && pages(12) > 1) pt = [12, 11.5, 11].reduce((best, x) => (pages(x) < pages(best) ? x : best), 12);
+      while (ps.length || its.length) {
+        const hh = BOTTOM - y, both = ps.length && its.length;
+        if (ps.length) { const [a1, rest] = take(ps, pt, both ? LW : W - 1, hh, 6); put(sl, a1, pt, 6, 0.5, y, both ? LW : W - 1, hh); ps = rest; }
+        if (its.length) {
+          const x0 = both ? IX : 0.5, w0 = both ? IW : W - 1, ip = 12;
+          const [a1, rest] = take(its, ip, w0 - 0.3, hh - 0.25, 6), bh = Math.min(hh, allH(a1, ip, w0 - 0.3, 6) + 0.25);
+          sl.addShape(P.ShapeType.rect, { x: x0, y, w: w0, h: bh, fill: { color: "F2F2F2" }, line: { color: "F2F2F2" } });
+          const runs = []; a1.forEach((p) => runs.push(...runsOf([p], ip, 6, p.ref ? { color: MUTE } : {})));
+          sl.addText(runs, { x: x0 + 0.15, y: y + 0.12, w: w0 - 0.3, h: bh - 0.2, valign: "top", margin: 0 });
+          its = rest;
+        }
+        if (ps.length || its.length) { foot(sl, srcs); sl = cont(id, title); y = TOP; }
+      }
+      foot(sl, srcs);
+    }
+    charts.forEach((it) => {
+      const sl = page(`${title}  —  ${it.title.replace(/^\S+ — /, "")}`), neg = it.chart.values.some((v) => v < 0), y0 = headY(sl);
+      const cmp = it.chart.cmp, fc = it.chart.fmt || "#,##0";
+      sl.addChart(P.ChartType.bar, [{ name: it.chart.name || it.title, labels: it.chart.labels, values: it.chart.values }, ...(cmp ? [{ name: cmp.name, labels: it.chart.labels, values: cmp.values }] : [])], { x: 0.5, y: y0, w: W - 1, h: TOP + 5.1 - y0, barDir: "col", chartColors: cmp ? [NAVY, "BFBFBF"] : [NAVY], showValue: true, dataLabelFontSize: 10, dataLabelFontFace: FONT,
+        dataLabelFormatCode: fc, valAxisLabelFormatCode: fc, catAxisLabelFontSize: it.chart.labels.length > 14 ? 9 : 11, catAxisLabelFontFace: FONT, valAxisLabelFontSize: 10, valAxisLabelFontFace: FONT, showLegend: !!cmp, legendPos: "t", legendFontFace: FONT, legendFontSize: 12,
+        ...(neg ? { catAxisLabelPos: "low", invertedColors: ["C00000"] } : {}), valGridLine: { color: "E7E6E6", size: 0.5 } });
+      const cap = (it.text || "") + (it.chart.ref && !/적정 수요/.test(it.text || "") ? ` · 적정 수요 ${it.chart.ref.toLocaleString()}` : "");
+      if (cap) { const ps = paras(cap), pt = bestPt([14, 13, 12, 11, 10], (x) => allH(ps, x, W - 1, 0) <= 0.85); put(sl, ps, pt, 0, 0.5, 6.05, W - 1, 0.9); }
+      foot(sl, [it.src]);
+    });
+    tables.forEach((it) => {
+      const headers = it.headers.slice(0, 10), rows0 = itemRows(it).slice(0, 140).map((row) => headers.map((_, j) => String(row[j] ?? "")));
+      const t2 = `${title}  —  ${it.title.replace(/^\S+ — /, "")}`, colW = fitCols(headers, rows0, W - 1, 11);
+      const t = { colW, head: headers.map((h) => ({ text: String(h), options: { bold: true, color: "FFFFFF", fill: { color: "000000" }, fontFace: FONTB, align: "center" } })), rows: rows0.map((row) => row.map((v) => cell(v))) };
+      let rest = t.rows, first = true;
+      do { const sl = page(t2 + (first ? "" : " (계속)")); [, rest] = drawTable(sl, { ...t, rows: rest }, headY(sl), 11, 0.38); foot(sl, [it.src]); first = false; } while (rest.length);
+    });
+    // 내용이 있는 슬라이드에 붙인 그림은 바로 뒤에 한 장 더
+    if (pic && !picUsed) putPic(page(title), picKey, 0.5, TOP, W - 1, 6.1);
+  }));
+  return { region, slides: made, more };
+}
+
+// 파일로 저장. PPT 도구는 꾸민 글자(형광·빨강)마다 문단 설정을 되풀이해 적어서 글머리표가 사라짐 → 문단마다 맨 앞 하나만 남김
+// 덤으로 한국어 표시를 넣고(맞춤법 빨간 줄 방지), 줄이 바뀔 때 낱말이 잘리지 않게 함
+const tidy = (xml) => xml.replace(/<a:p>([\s\S]*?)<\/a:p>/g, (m, body) => {
+  let first = true;
+  return "<a:p>" + body.replace(/<a:pPr\b[^>]*?(?:\/>|>[\s\S]*?<\/a:pPr>)/g, (x) => { if (!first) return ""; first = false; return x.replace(/^<a:pPr\b/, '<a:pPr eaLnBrk="0"'); }) + "</a:p>";
+}).replace(/ lang="en-US"/g, ' lang="ko-KR" altLang="en-US"');
+export async function savePPT(P, name) {
+  let blob = await P.write({ outputType: "blob" });
+  if (window.JSZip) {
+    const zip = await window.JSZip.loadAsync(blob);
+    for (const n of Object.keys(zip.files).filter((x) => /^ppt\/slides\/slide\d+\.xml$/.test(x))) zip.file(n, tidy(await zip.file(n).async("string")));
+    blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE", mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation" });
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = `${name}.pptx`; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+}
+
+// 만들지 않고 장 수만 미리 계산 (내보내기 전 점검용)
+export function planPPT(r, pics = {}) {
+  const none = () => {}, P = { ShapeType: { rect: "rect", roundRect: "roundRect" }, ChartType: { bar: "bar" }, addSlide: () => ({ addText: none, addShape: none, addTable: none, addChart: none, addImage: none }) };
+  return buildPPT(r, P, pics);
+}
+export const picSlots = (r, slidePath, chapLabelOf) => {
+  const need = [], opt = [];
+  allSlides(tocOf(r)).forEach((sl) => {
+    const path = slidePath(r, sl.id), a = flagsOf(sl).auto;
+    if (sl.blank) need.push({ key: "sl:" + sl.id, label: `⬜ ${path}` });
+    else if (a === "zones") { if (zonesOf(r).length) need.push({ key: "zmap", label: `🧭 ${path} — 생활권 지도` }); }
+    else if (a === "sisemap") zonesOf(r).forEach((z) => need.push({ key: "sise:" + zoneKey(z), label: `🗺 ${path} — ${z.name}` }));
+    else opt.push({ key: "sl:" + sl.id, label: path });
+  });
+  return { need, opt };
+};

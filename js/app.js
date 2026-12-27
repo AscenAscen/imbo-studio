@@ -1,240 +1,386 @@
-/* ─────────────────────────────────────────────────────────
-   app.js — 시작, 탭 전환, 지도 창, 데이터 상태 표시
-   ───────────────────────────────────────────────────────── */
-const App = (() => {
-  const $ = (id) => document.getElementById(id);
+// 임보 스튜디오 시작점 — 로그인 · 자료 듣기 · 탭과 화면 고르기 · 홈/입지/질문/생각/검색
+//  다른 파일: core(공통 도구) · cards(카드·빠른 메모) · auto(입지 자동 자료) · hojae(호재·뉴스) · excelui(엑셀) · report/reportui/ppt(임보) · settings(설정·백업)
+import { CONFIG_OK, OWNER, auth, db, A, F } from "./fb.js";
+import { regionLabel } from "./regions.js";
+import { parseQuery, matchCard, snippet, highlight, esc } from "./search.js";
+import { $, S, UI, LS, LOCS, LOC, TYPES, isOwner, allCards, liveCards, byRecent, cardTitle, fmtDate, drafts,
+  drawContent, drawPart, softDone, setKeep, toast, errText, askClose, modalOpen, modalDirty, hasUnsaved, netChip } from "./core.js";
+import { autoHTML, bindAuto } from "./auto.js";
+import { regionSelect, listHTML, searchText, whoOf, isOpenQ, isUntagged, regionOK, openCard, openQuick, bindHomeQuick, HOME_KEEP, critPanel, editCriteria } from "./cards.js";
+import { viewHojae, bindHojae, openHojae, viewNews, bindNews, isDue, newNewsAll, leaveMap, mapDirty } from "./hojae.js";
+import { viewExcel, bindExcel, excelSearchHTML, bindExcelSearch, openUpload } from "./excelui.js";
+import { mergeRemote, flushAll, trashedReps, defaultSec } from "./report.js";
+import { viewReport, bindReport, openBasket, viewGrades, bindGrades, reportSearchHTML, bindReportLinks } from "./reportui.js";
+import { accessRef, maintenance, renderBanner, viewTrash, bindTrash, viewSettings, bindSettings } from "./settings.js";
 
-  /* 큰 자료를 받는 탭은 처음 열 때 준비합니다 (공급 2MB · 인구이동 0.5MB 를 접속할 때마다 받지 않도록) */
-  const LAZY = {
-    supply: () => { if (typeof Supply !== 'undefined') Supply.init(); },
-    migration: () => { if (typeof Migration !== 'undefined') Migration.init(); },
-  };
-  const lazyDone = new Set();
-  function lazyOpen(name) {
-    if (!LAZY[name] || lazyDone.has(name)) return;
-    lazyDone.add(name);
-    try { const p = LAZY[name](); if (p && p.catch) p.catch(e => console.error(e)); } catch (e) { console.error(e); }
-  }
+const VIEWS = ["view-loading", "view-login", "view-denied", "view-app"];
+function show(view) { VIEWS.forEach((v) => $(v).classList.toggle("hidden", v !== view)); }
 
-  /* 묶음에서 뺀 큰 탭(index.html 의 LAZY_JS): 처음 열 때 그 탭 파일을 받고, 다 받으면 다시 열기 */
-  const jsDone = new Set(), jsLoading = new Map();
-  /** 열어 둔 화면보다 사이트가 새 버전이면(탭 파일 맨 앞에서 물어봄) 한 번 새로고침 → 옛 화면과 새 탭 파일이 섞이지 않게. true = 그 탭 파일은 실행하지 않음 */
-  let stale = false;
-  window.staleBuild = (v) => {
-    if (!window.BUILD || v === window.BUILD) return false;
-    try { if (sessionStorage.getItem('apt.reloadFor') === v) return false; sessionStorage.setItem('apt.reloadFor', v); } catch (e) { return false; }     // 이미 한 번 해 봤으면 그냥 실행 (끝없이 새로고침하지 않게)
-    stale = true; if (typeof U !== 'undefined' && U.toast) U.toast('새 버전이 올라와서 화면을 새로 엽니다.');
-    setTimeout(() => location.reload(), 900); return true;
-  };
-  function lazyJs(name) {
-    const map = window.LAZY_JS || {};
-    if (window.LAZY_RAW || !map[name] || jsDone.has(name)) return null;
-    if (!jsLoading.has(name)) jsLoading.set(name, new Promise((res, rej) => {
-      const s = document.createElement('script'); s.src = `js/lazy-${name}.js?v=${window.BUILD || ''}`; s.async = false;
-      s.onload = () => { if (stale) return; jsDone.add(name); res(); };
-      s.onerror = () => { jsLoading.delete(name); rej(new Error(`js/lazy-${name}.js 파일을 읽지 못했습니다`)); };
-      document.body.appendChild(s);
-    }));
-    return jsLoading.get(name);
-  }
+// ───────── 로그인 ─────────
+if (!CONFIG_OK) {
+  show("view-login");
+  $("btn-login").disabled = true;
+  $("login-msg").textContent = "js/config.js 에 Firebase 설정값과 내 이메일을 먼저 넣어 주세요.";
+  throw new Error("config.js 설정값이 비어 있음");
+}
 
-  /** 탭 열기. 묶인 탭(js/tabgroups.js)이면: 대표 탭을 누르면 마지막으로 본 화면부터, 없앤 탭은 대신할 탭으로.
-      opt.exact = 대표 탭 자신의 화면을 그대로 열기 · opt.anchor = 그 화면 안에서 바로 내려갈 곳 */
-  function showTab(name, opt) {
-    opt = opt || {};
-    if (typeof TabGroups !== 'undefined') {
-      if (TabGroups.REMOVED[name]) name = TabGroups.REMOVED[name];
-      if ((name === 'alerts' || name === 'alerts2') && typeof Access !== 'undefined' && !Access.isOwner()) name = 'start';   // 🔔 알림은 주인만 (js/access.js)
-      if (!opt.exact && TabGroups.isHost(name)) name = TabGroups.entry(name);
-    }
-    if (!document.getElementById('tab-' + name)) return;
-    try { const ae = document.activeElement; if (ae && ae.tagName === 'SELECT') ae.blur(); } catch (e) { /* 무시 */ }   // 탭을 바꿀 때 열려 있던 선택 목록(예: 원페이지 지역 선택)을 닫음 — 다른 탭 위에 목록만 떠 있는 것 방지
-    const host = typeof TabGroups !== 'undefined' ? TabGroups.hostOf(name) : name;
-    const wait = lazyJs(name);
-    if (wait) {                                      // 탭 파일을 받는 동안에도 화면은 먼저 바꿔 두고, 다 받으면 다시 열어 채움
-      wait.then(() => { const el = document.getElementById('tab-' + name); if (el && !el.hidden) showTab(name, { exact: true, anchor: opt.anchor }); })
-        .catch(e => { console.error(e); if (typeof U !== 'undefined' && U.toast) U.toast('이 탭 파일을 읽지 못했어요. 새로고침해 주세요.'); });
-    }
-    lazyOpen(name);
-    document.querySelectorAll('.tab').forEach(el => { el.hidden = el.id !== 'tab-' + name; });
-    TabTools.open(name);
-    Jump.open(name);
-    if (typeof Settings !== 'undefined' && Settings.sync) Settings.sync(host);      // 지금 탭이 [더보기] 안에 있으면 단추에 이름 표시
-    document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === host));     // 묶인 화면이면 대표 탭에 불
-    try { sessionStorage.setItem('apt.curTab', name); } catch (e) { /* 무시 */ }      // 새로고침하면 이 탭으로 돌아옴
-    const nav = $('tabs'), on = nav && nav.querySelector('button.on');               // 휴대폰처럼 메뉴가 옆으로 넘칠 때: 누른 탭을 가운데로
-    if (on && nav.scrollWidth > nav.clientWidth + 4) nav.scrollTo({ left: on.offsetLeft - nav.clientWidth / 2 + on.offsetWidth / 2, behavior: 'smooth' });
-    if (name === 'home' && typeof Home !== 'undefined' && Home.openTab) Home.openTab();      // 실거래 조회 탭: 처음 열 때만 자료 읽기
-    if (name === 'tracking') Tracking.open();
-    if (name === 'map') PriceMap.open();
-    if (name === 'eval') Eval.open();
-    if (name === 'survey') Survey.open();
-    if (name === 'market') Market.open();
-    if (name === 'invest') Invest.open();
-    if (name === 'my') My.open();
-    if (name === 'land') Land.open();
-    if (name === 'yardmap' && typeof YardMap !== 'undefined') YardMap.open();      // 앞마당 지역 판 (js/yardmap.js)
-    if (name === 'onepan' && typeof OnePan !== 'undefined' && OnePan.open) OnePan.open();      // 한판정리 (js/onepan.js)
-    if (name === 'smap' && typeof SiseMap2 !== 'undefined' && SiseMap2.open) SiseMap2.open();      // 새 시세지도 (js/sisemap2.js)
-    if (name === 'onepage' && typeof OnePage !== 'undefined') OnePage.open();      // 원페이지 탭 (js/onepage.js)
-    if (name === 'cmp2' && typeof Cmp2 !== 'undefined') Cmp2.open();      // 비교 탭 (js/compare2.js)
-    if (name === 'imjangmap' && typeof ImjangMap !== 'undefined') ImjangMap.open();      // 임장지도 탭 (js/imjangmap.js)
-    if (name === 'guide') Guide.open();
-    if (name === 'grouping') My.pivot();
-    if (name === 'supplymap' && typeof SupplyMap !== 'undefined') SupplyMap.open();
-    if (name === 'cxmap' && typeof CxMap !== 'undefined') CxMap.open();
-    if (typeof View3D !== 'undefined') { if (name === 'v3d') View3D.open(); else View3D.leave(); }     // 3D 탭 (js/view3d.js)
-    if (typeof Start !== 'undefined') { if (name === 'start') Start.open(); else Start.leave(); }     // 홈 탭 (js/start.js)
-    RegSync.open(name);                                      // 다른 탭에서 고른 지역으로 맞춤 (js/common.js)
-    if (typeof TabGroups !== 'undefined') { TabGroups.shown(name, opt.anchor); if (opt.anchor) TabGroups.jump(name, opt.anchor); }   // 묶인 탭: 맨 위 [화면 고르기] 줄
+const provider = new A.GoogleAuthProvider();
+provider.setCustomParameters({ prompt: "select_account" });
+async function login() {
+  $("login-msg").textContent = "";
+  try { await A.signInWithPopup(auth, provider); }
+  catch (e) {
+    if (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment") await A.signInWithRedirect(auth, provider);
+    else if (e.code !== "auth/popup-closed-by-user" && e.code !== "auth/cancelled-popup-request") $("login-msg").textContent = "로그인 실패: " + e.code;
   }
+}
+$("btn-login").onclick = login;
+$("btn-switch").onclick = async () => { await A.signOut(auth); login(); };
+$("btn-logout").onclick = async () => {
+  await flushAll();
+  if ((S.unsent || modalDirty() || mapDirty()) && !confirm("아직 올리지 못했거나 저장하지 않은 내용이 있어요. 그래도 로그아웃할까요?")) return;
+  leaving = true; await A.signOut(auth);
+};
 
-  /** 지도 창 열기. 단지 정보(code, key, sido, sgg, dong, jibun, name)가 있으면 됩니다.
-      카카오 키가 있으면 카카오맵, 없거나 실패하면 구글 지도로 보여 줍니다. */
-  let modalMap = null, modalDot = null, mapSeq = 0;
-  async function showMap(r) {
-    const addr = `${r.sido} ${r.sgg} ${r.dong} ${r.jibun || ''}`.trim();
-    const q = encodeURIComponent(`${r.sgg} ${r.dong} ${r.name}`);
-    const seq = ++mapSeq;
-    $('mapTitle').textContent = `${r.name} — ${addr}`;
-    $('mapNaver').href = `https://map.naver.com/p/search/${q}`;
-    $('mapKakao').hidden = true; $('mapFrame').hidden = false;
-    $('mapKakaoLink').href = `https://map.kakao.com/?q=${q}`;
-    $('mapLand').href = U.landLink(r.sgg, r.dong, r.name);
-    $('mapModal').hidden = false;
-    const google = () => { $('mapKakao').hidden = true; $('mapFrame').hidden = false; $('mapFrame').src = `https://maps.google.com/maps?q=${encodeURIComponent(addr)}&z=16&hl=ko&output=embed`; };
-    if (!KMap.ready()) return google();
-    try {
-      $('mapFrame').hidden = true; $('mapKakao').hidden = false;
-      await KMap.load();
-      const pos = await KMap.geocode(r);
-      if (seq !== mapSeq) return;
-      if (!pos) return google();
-      if (!modalMap) modalMap = KMap.create($('mapKakao'), pos, 4);
-      modalMap.relayout(); modalMap.setLevel(4); modalMap.setCenter(KMap.LL(pos));
-      if (modalDot) modalDot.remove();
-      modalDot = KMap.dot(modalMap, pos, r.name);
-    } catch (e) { console.error(e); if (seq === mapSeq) google(); }
+let leaving = false;
+A.onAuthStateChanged(auth, async (user) => {
+  // 로그아웃하거나 다른 계정으로 바뀌면 화면을 새로 열어 앞 사람의 자료가 남지 않게 함
+  if (S.user) { if (!user || user.uid !== S.user.uid) { leaving = true; location.reload(); } return; }
+  if (!user) { show("view-login"); return; }
+  show("view-loading");
+  const email = (user.email || "").toLowerCase();
+  if (email === OWNER) { S.user = user; S.role = "owner"; start(); return; }   // 주인은 허용 목록을 기다리지 않고 바로 시작 (인터넷이 약해도 열리게)
+  let snap;
+  try { snap = await F.getDoc(accessRef()); }
+  catch (e) {
+    if (e.code === "permission-denied") return denied(email);
+    show("view-login"); $("login-msg").textContent = "불러오지 못했어요: " + errText(e) + " — 새로고침해 주세요"; return;
   }
-  function closeMap() { mapSeq++; $('mapModal').hidden = true; $('mapFrame').src = 'about:blank'; }
+  if (!snap.exists() || !(snap.data().viewers || []).includes(email)) return denied(email);
+  S.user = user; S.role = "viewer"; start();
+});
+function denied(email) { $("denied-email").textContent = email; show("view-denied"); }
 
-  async function showStatus() {
-    const s = await Data.status();
-    const el = $('status');
-    if (!s) { el.textContent = '아직 수집된 데이터가 없습니다. README 의 설정을 마치면 자동으로 채워집니다.'; el.classList.add('warn'); return; }
-    const p = (k) => { const x = s.progress?.[k]; return x && x.total ? Math.floor(x.done / x.total * 100) : 0; };
-    let text = `데이터 기준 ${s.updatedAt} · 수집률 매매 ${p('sale')}% / 전세 ${p('rent')}%`;
-    const stop = s.lastRun?.stop || '';
-    if (stop.startsWith('인증키')) { text += ` · ⚠ ${stop}`; el.classList.add('warn'); }
-    if (s.emptyRegions?.length) { text += ` · ⚠ 자료 없는 지역 ${s.emptyRegions.length}곳`; el.title = '지역코드 변경 의심: ' + s.emptyRegions.join(', '); }
-    el.textContent = text;
-    const g = $('btnTopSet'); if (g) { g.title = `잠금 · 배경색 · ${text}`; if (text.includes('⚠')) g.dataset.dot = 'warn'; }
-  }
+// ───────── 시작 ─────────
+const J = (d, no) => { try { return d ? JSON.parse(d.json || "null") ?? no : no; } catch (e) { return no; } };
+const SETS = {
+  synonyms: (d) => { S.synonyms = J(d, []); },
+  criteria: (d) => { S.criteria = d || {}; },
+  hojae_stages: (d) => { S.hstages = J(d, null); }
+};
+const OWNER_SETS = {
+  news: (d) => { S.newsKw = J(d, []); },
+  news_status: (d) => { S.newsStatus = d; },
+  report_tpl: (d) => { const t = J(d, null); S.reportTpl = Array.isArray(t) && t.length ? t : null; }
+};
+const META = { includeMetadataChanges: true };   // 기기에 저장된 자료를 먼저 보여 준 뒤, 서버 확인이 끝난 때를 알기 위해
 
-  /* ── 접속 비밀번호 (js/config.js 의 PASSWORD_HASH) ── */
-  async function sha(text) {
-    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('apt-dashboard:' + text));
-    return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
-  }
+function start() {
+  show("view-app");
+  document.body.classList.toggle("is-viewer", !isOwner());
+  $("who").textContent = S.user.email;
+  $("role-badge").textContent = isOwner() ? "주인" : "보기만";
+  buildTabs();
+  regionSelect($("region"), S.region, true);
+  $("inc-all").checked = S.incAll;
+  const hq = drafts.load(HOME_KEEP); if (hq) setKeep(HOME_KEEP, hq.data);
+  netChip();
 
-  function gate() {
-    const making = location.hash === '#pw';             // 주소 뒤에 #pw → 비밀번호 만들기 화면
-    const hash = CONFIG.PASSWORD_HASH || '';
-    if (!making && (!hash || Store.get('apt.unlock', '') === hash)) return Promise.resolve();
-    document.body.classList.add('locked');
-    $('lock').hidden = false;
-    $('lockInput').focus();
-    if (making) {
-      $('lockTitle').textContent = '비밀번호 만들기';
-      $('lockBtn').textContent = '만들기';
-      $('lockMsg').textContent = '사용할 비밀번호를 입력하고 [만들기]를 누르세요.';
-    }
-    return new Promise((resolve) => {
-      $('lockForm').onsubmit = async (e) => {
-        e.preventDefault();
-        const value = $('lockInput').value;
-        if (!value) return;
-        const h = await sha(value);
-        if (making) {
-          $('lockOut').hidden = false;
-          $('lockOut').value = `PASSWORD_HASH: '${h}',`;
-          $('lockOut').select();
-          $('lockMsg').textContent = "위 한 줄을 복사해 js/config.js 의 PASSWORD_HASH: '', 줄과 바꿔 넣고 저장(Commit)하세요.";
-          return;
-        }
-        if (h !== hash) { $('lockMsg').textContent = '비밀번호가 맞지 않습니다.'; $('lockInput').select(); return; }
-        Store.set('apt.unlock', hash);
-        $('lock').hidden = true;
-        document.body.classList.remove('locked');
-        resolve();
-      };
-    });
-  }
-
-  /* ── 배경 테마 고르기 (색은 css/style.css 맨 위 [data-theme=…] 에서 정함) ── */
-  function initTheme() {
-    const sel = $('themeSel');
-    sel.value = Store.get('apt.theme', '');
-    sel.onchange = () => {
-      Store.set('apt.theme', sel.value);
-      location.reload();        // 그래프 색까지 한 번에 맞추기 위해 화면을 다시 엶 (적어 둔 값은 모두 저장돼 있음)
-    };
-  }
-
-  async function init() {
-    initTheme();
-    await gate();
-    if (typeof RegFix !== 'undefined') { try { await RegFix.run(); } catch (e) { console.error(e); } }   // 행정구역 개편으로 바뀐 코드 → 내 기록에 반영
-    if (!Store.get('apt.peakRule.v3', 0)) { Store.set('apt.peakRule.v3', 1); Store.set('apt.troughRule.v2', 1); setTimeout(() => U.toast('전고점·전저점 기준이 바뀌었습니다: 같은 평형의 월평균으로 전고점(2021~2022 최고 달)·전저점(~2024 바닥 달)을 찾고, 하락률은 최근 월평균 기준입니다.'), 4500); }
-    document.querySelectorAll('#tabs button').forEach(b => { b.onclick = () => showTab(b.dataset.tab); });
-    $('mapClose').onclick = closeMap;
-    $('mapModal').onclick = (e) => { if (e.target.id === 'mapModal') closeMap(); };
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeMap(); const sd = $('smDrawer'); if (sd && !sd.hidden) { sd.hidden = true; $('btnSmDrawer')?.classList.remove('on'); } ['realModal', 'codeModal', 'pasteModal'].forEach(id => { $(id).hidden = true; }); document.body.classList.remove('imjang-mode'); } });
-    Guide.init();
-    Tracking.init(); if (typeof TrkPlus !== "undefined") TrkPlus.init(); /* 예전 GitHub 올리기/내려받기 동기화(js/sync.js)는 2026.12 숨김 — Google 동기화·안전 보관이 대신함 */ if (typeof CxView !== "undefined") CxView.init(); if (typeof CK !== "undefined") CK.init();
-    QLog.check();              // 지금 상태를 기준으로 삼아, 이후에 고친 호가만 이력에 남김
-    Vault.init();
-    Grouping.init();
-    Survey.init();
-    Trends.init();
-    Compare.init();
-    Infra.init();
-    Home.init();
-    if (typeof Start !== 'undefined') Start.init();     // 홈 탭 (js/start.js)
-    if (typeof CxMap !== 'undefined') CxMap.init();
-    if (typeof SupplyMap !== 'undefined') SupplyMap.init();
-    if (typeof SupplyCmp !== 'undefined') SupplyCmp.init();
-    Market.init(); PriceMap.init(); if (typeof PmArea !== "undefined") PmArea.init(); Eval.init();
-    await Search.init();
-    await Promise.all([My.init(), Land.init()]);
-    Settings.init();           // 탭 순서·보이기, 업무지구 — 다른 탭이 모두 준비된 뒤에 적용해야 첫 화면이 바뀌어도 안전합니다
-    // 저장함: 값이 Store 에 그대로 들어 있는 탭들 (단지 비교·입지 분석·비교 평가·시세지도는 각 파일에서 등록)
-    Saves.register('survey', { name: '전수조사', keys: ['apt.survey.v1', 'apt.surveyMeta.v1'], hint: '전수조사에 적은 호가 기록 전체를 통째로 저장합니다. 불러오면 지금의 전수조사 기록 전체가 저장 당시 내용으로 바뀌니, 먼저 지금 화면도 저장해 두세요.' });
-    Saves.register('grouping', { name: '시세그룹핑', keys: ['apt.grouping.v1'], hint: '그룹핑 판(생활권·가격대·배치) 전체를 저장합니다.' });
-    const xa = $('btnXlAll'); if (xa) xa.onclick = () => Xl.all();
-    showStatus();
-    if (typeof Compact !== 'undefined') Compact.init();       // 휴대폰 위쪽 줄 접기 (js/compact.js)
-    if (typeof AutoSync !== 'undefined') AutoSync.init();     // 시세트래킹·앞마당 자동 동기화 (js/autosync.js)
-    if (typeof CmdK !== 'undefined') CmdK.init();
-    if (typeof Health !== 'undefined') Health.init();
-    const back = sessionStorage.getItem('apt.openTab');       // 저장함에서 불러온 뒤 다시 열린 경우 그 탭으로
-    const again = (() => { try { return sessionStorage.getItem('apt.curTab'); } catch (e) { return null; } })();
-    const okTab = (t) => { if (!t || !document.getElementById('tab-' + (TabGroups.REMOVED[t] || t))) return false; const h = TabGroups.hostOf(t), b = document.querySelector(`#tabs button[data-tab="${h}"]`); return !!b && !b.hidden; };   // 묶인 화면은 대표 탭 단추로 확인
-    if (back) { sessionStorage.removeItem('apt.openTab'); if (okTab(back)) showTab(back); }
-    else if (again && again !== document.querySelector('#tabs button.on')?.dataset.tab && okTab(again)) showTab(again, { exact: true });   // 새로고침 전에 보던 탭 (묶인 화면이면 그 화면 그대로)
-    else { const cur = document.querySelector('#tabs button.on')?.dataset.tab; if (cur) { lazyOpen(cur); TabTools.open(cur); } }
-    if (typeof AtlasUI !== 'undefined') AtlasUI.afterInit();     // 휴대폰 새 디자인 (js/atlasui.js)
-  }
-
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
-  // 휴대폰 홈 화면에 앱처럼 설치할 수 있게 (PWA)
-  /* 서비스 워커 등록 — 이 파일은 페이지가 다 열린 뒤(load 뒤)에 실행되는 경우가 많아서, 이미 열렸으면 바로 등록 (2026.12 고침: 예전엔 등록이 안 되던 문제) */
-  if ('serviceWorker' in navigator) {
-    const reg = () => navigator.serviceWorker.register('sw.js').catch(() => {});
-    if (document.readyState === 'complete') reg(); else window.addEventListener('load', reg);
-  }
-  if (typeof Access !== 'undefined') Access.onChange(() => {          // 주인이 아니게 되면 알림 탭에서 나감
-    const cur = document.querySelector('main.tab:not([hidden])'); if (cur && /^tab-alerts2?$/.test(cur.id) && !Access.isOwner()) showTab('start');
+  Object.entries({ ...SETS, ...(isOwner() ? OWNER_SETS : {}) }).forEach(([id, use]) => {
+    let last;
+    F.onSnapshot(F.doc(db, "imbo_settings", id), META, (s) => {
+      if (!s.exists() && s.metadata.fromCache) return;      // 아직 서버 답을 못 받음
+      const d = s.exists() ? s.data() : null, t = JSON.stringify(d), first = !S.setOk[id];
+      S.setOk[id] = true;
+      if (!first && t === last) return;
+      last = t; use(d); UI.soft();
+    }, () => {});
   });
-  return { showMap, showTab, lazyJs };
-})();
+
+  const col = F.collection(db, "imbo_cards");
+  const listen = (q, name, use, bad) => F.onSnapshot(q, META, (snap) => {
+    const ch = snap.docChanges(), first = !S.loaded[name];
+    ch.forEach(use);
+    S.loaded[name] = snap.metadata.fromCache ? S.loaded[name] || "cache" : "server";
+    if (ch.length || first) UI.soft();
+    maintenance();
+  }, bad);
+  listen(isOwner() ? col : F.query(col, F.where("private", "==", false)), "cards", (ch) => {
+    const id = ch.doc.id;
+    if (ch.type === "removed") { S.cards.delete(id); S.xdata.delete(id); return; }
+    const c = { id, ...ch.doc.data() }, old = S.cards.get(id);
+    if (old && (old.xver || "") !== (c.xver || "")) S.xdata.delete(id);   // 다른 기기에서 새 버전을 올림
+    S.cards.set(id, c);
+  }, (err) => toast("카드를 불러오지 못했어요: " + errText(err), true));
+
+  if (isOwner()) {
+    listen(F.collection(db, "imbo_reports"), "reports", (ch) => { if (ch.type === "removed") S.reports.delete(ch.doc.id); else mergeRemote(ch.doc.id, ch.doc.data()); },
+      (err) => { S.loaded.reports = "err"; toast("임보를 불러오지 못했어요: " + errText(err), true); });
+    listen(F.collection(db, "imbo_news"), "news", (ch) => { if (ch.type === "removed") S.news.delete(ch.doc.id); else S.news.set(ch.doc.id, { id: ch.doc.id, ...ch.doc.data() }); }, () => {});
+    F.onSnapshot(accessRef(), META, (s) => {
+      if (!s.exists()) { if (!s.metadata.fromCache) F.setDoc(accessRef(), { viewers: [], createdAt: Date.now() }).catch(() => {}); return; }
+      const v = s.data().viewers || []; if (JSON.stringify(v) !== JSON.stringify(S.viewers)) { S.viewers = v; UI.soft(); }
+    }, () => {});
+  }
+  window.onhashchange = () => UI.render();
+  if (!location.hash) history.replaceState(null, "", "#/home");
+  UI.render();
+}
+
+// 닫거나 다른 앱으로 넘어갈 때: 아직 안 보낸 글을 바로 보냄
+document.addEventListener("visibilitychange", () => { if (document.hidden) flushAll(); });
+window.addEventListener("pagehide", () => flushAll());
+window.addEventListener("beforeunload", (e) => {
+  flushAll();
+  if (!leaving && (modalDirty() || mapDirty() || hasUnsaved())) { e.preventDefault(); e.returnValue = ""; }
+});
+
+// ───────── 탭 ─────────
+function buildTabs() {
+  const loc = LOCS.map(([k, n, i]) => `<a href="#/loc/${k}" data-v="loc/${k}">${i} ${n}</a>`).join("");
+  $("tabs").innerHTML = `
+    <a href="#/home" data-v="home">🏠 홈</a>
+    <span class="sep"></span>${loc}<span class="sep"></span>
+    <a href="#/type/question" data-v="type/question">❓ 질문·강의</a>
+    <a href="#/type/thought" data-v="type/thought">💭 생각</a>
+    <span class="sep owner-only"></span>
+    <a href="#/report" data-v="report" class="owner-only">📝 임보작성</a>
+    <a href="#/settings" data-v="settings" class="owner-only">⚙ 설정</a>`;
+}
+$("region").onchange = (e) => { S.region = e.target.value; LS.set("imbo.region", S.region); UI.render(); };
+$("inc-all").onchange = (e) => { S.incAll = e.target.checked; LS.set("imbo.incAll", S.incAll ? "1" : "0"); UI.render(); };
+
+// ───────── 화면 그리기 ─────────
+UI.route = () => { const h = (location.hash || "#/home").slice(2).split("/"); return { v: h[0] || "home", p: h[1] || "" }; };
+Object.assign(UI, { openCard, openHojae, openBasket, clearSearch });
+let lastKey = "", mapOn = false;
+UI.render = () => {
+  softDone();
+  if (!S.user) return;
+  const { v, p } = UI.route(), searching = S.q.trim().length > 0;
+  const key = searching ? "?" : p ? `${v}/${p}` : v, same = key === lastKey;
+  if (mapOn && !same) leaveMap();                       // 그리던 지도 그림이 있으면 먼저 물어봄
+  mapOn = key === "loc/hojae" && S.hv.view === "map";
+  document.querySelectorAll("#tabs a").forEach((a) => {
+    const on = a.dataset.v === key || (v === "grades" && a.dataset.v === "report");
+    if (on && !a.classList.contains("on")) setTimeout(() => a.scrollIntoView({ block: "nearest", inline: "center" }), 0);
+    a.classList.toggle("on", on);
+  });
+  $("regionbar").classList.toggle("hidden", searching || v !== "loc");
+  if ($("region").value !== S.region) $("region").value = S.region;
+  document.body.dataset.view = searching ? "search" : v;
+  renderBanner();
+
+  let html;
+  if (searching) html = viewSearch();
+  else if (v === "loc" && p === "hojae") html = viewHojae();
+  else if (v === "loc" && LOC[p]) html = viewLoc(p);
+  else if (v === "news" && isOwner()) html = viewNews();
+  else if (v === "type") html = p === "thought" ? viewThoughts() : viewQuestions();
+  else if (v === "untagged") html = viewUntagged();
+  else if (v === "excel" && p) html = viewExcel(p);
+  else if (v === "trash" && isOwner()) html = viewTrash();
+  else if (v === "settings" && isOwner()) html = viewSettings();
+  else if (v === "report") html = viewReport();
+  else if (v === "grades") html = viewGrades();
+  else html = viewHome();
+  drawContent(html, same);
+  if (!same) { if (lastKey) window.scrollTo(0, 0); lastKey = key; }
+  bindContent(v, searching);
+};
+
+// 홈
+const waiting = () => (S.loaded.cards ? "" : `<div class="empty">카드를 불러오는 중…</div>`);
+function viewHome() {
+  const live = liveCards();
+  const cnt = (f) => live.filter(f).length;
+  const recent = [...live].sort(byRecent).slice(0, 15);
+  const trash = allCards().filter((c) => c.deleted).length + trashedReps().length;
+  return `
+    <div class="tiles">
+      <div class="tile"><b>${live.length}</b><span>전체 카드</span></div>
+      <a class="tile" href="#/type/question" data-qopen=""><b>${cnt((c) => c.type === "question" || c.type === "lecture")}</b><span>❓ 질문·강의</span></a>
+      <a class="tile" href="#/type/question" data-qopen="open"><b>${cnt(isOpenQ)}</b><span>❓ 미해결 질문</span></a>
+      <a class="tile" href="#/type/thought"><b>${cnt((c) => c.type === "thought")}</b><span>💭 생각</span></a>
+      <a class="tile" href="#/untagged"><b>${cnt(isUntagged)}</b><span>🏷 꼬리표 없는 카드</span></a>
+      <a class="tile" href="#/loc/hojae" data-hdue="1"><b>${cnt(isDue)}</b><span>🔔 확인할 호재</span></a>
+      ${isOwner() ? `<a class="tile" href="#/news"><b>${newNewsAll()}</b><span>📰 새 기사</span></a>` : ""}
+      ${isOwner() ? `<a class="tile" href="#/trash"><b>${trash}</b><span>🗑 휴지통</span></a>` : ""}
+    </div>
+    ${isOwner() ? `
+    <div class="panel">
+      <div class="quick"><textarea id="home-quick" data-keep="${HOME_KEEP}" rows="2" placeholder="⚡ 떠오른 걸 바로 적어 두세요. 꼬리표는 나중에 붙여도 돼요. (Ctrl+Enter 저장)"></textarea>
+      <button class="btn btn-gold-s" id="home-quick-save">저장</button></div>
+      <div class="qtags" id="home-tags"></div>
+    </div>` : ""}
+    <h3 class="h">최근 카드</h3>
+    ${waiting() || listHTML(recent, null, isOwner() ? "아직 카드가 없어요. 위 칸에 첫 메모를 적어 보세요." : "아직 공개된 카드가 없어요.")}`;
+}
+
+// 입지 탭
+function viewLoc(k) {
+  const L = LOC[k];
+  const cards = liveCards().filter((c) => (c.locs || []).includes(k) && regionOK(c)).sort(byRecent);
+  const xl = cards.filter((c) => c.type === "excel"), other = cards.filter((c) => c.type !== "excel");
+  return `
+    <div class="head"><h2>${L.i} ${L.n}</h2>
+      ${isOwner() ? `<div class="btns"><button class="btn btn-small" data-upload="${k}">📤 엑셀 올리기</button><button class="btn btn-small" data-new="memo" data-loc="${k}">+ 카드 추가</button></div>` : ""}</div>
+    ${critPanel(k, `강의에서 배운 ${L.n} 판단 기준을 적어 두세요. 임보 쓸 때 바로 보고 적용해요.`)}
+    <div class="auto">${autoHTML(k)}</div>
+    ${xl.length ? `<h3 class="h">📊 올린 엑셀 <span class="muted">${xl.length}개</span></h3>${listHTML(xl)}` : ""}
+    <h3 class="h">${L.n} 카드 <span class="muted">${other.length}개${S.region ? " · " + esc(regionLabel(S.region)) : ""}</span></h3>
+    ${waiting() || listHTML(other, null, "이 탭에 붙은 카드가 없어요.")}`;
+}
+
+// 질문·강의
+function questionRows() {
+  const f = S.qf, all = liveCards().filter((c) => c.type === "question" || c.type === "lecture");
+  let rows = all;
+  if (f.type) rows = rows.filter((c) => c.type === f.type);
+  if (f.status === "open") rows = rows.filter(isOpenQ);
+  if (f.status === "done") rows = rows.filter((c) => c.type === "question" && c.status === "done");
+  if (f.loc) rows = rows.filter((c) => (c.locs || []).includes(f.loc));
+  let terms = null;
+  if (f.text.trim()) { terms = parseQuery(f.text, S.synonyms); rows = rows.filter((c) => matchCard(c, terms, searchText(c)) != null); }
+  const keyOf = { date: (c) => c.updatedAt || c.createdAt || 0, title: cardTitle, who: whoOf, type: (c) => c.type, status: (c) => (c.type === "question" ? (c.status === "done" ? 1 : 0) : 2) }[f.sort] || ((c) => c.updatedAt);
+  rows = [...rows].sort((a, b) => { const x = keyOf(a), y = keyOf(b); return (typeof x === "string" ? x.localeCompare(y, "ko") : x - y) * f.dir || byRecent(a, b); });
+  const th = (k, label) => `<th data-sort="${k}" class="${f.sort === k ? "on" : ""}">${label}${f.sort === k ? (f.dir < 0 ? " ▼" : " ▲") : ""}</th>`;
+  const body = rows.map((c) => {
+    const t = TYPES[c.type];
+    const st = c.type === "question" ? (c.status === "done" ? `<span class="ok">✅ 해결</span>` : `<span class="warnt">❓ 미해결</span>`) : `<span class="muted">—</span>`;
+    return `<tr class="qrow" data-id="${c.id}">
+      <td class="c-type">${t[0]} ${t[1]}</td>
+      <td class="c-title">${c.star ? "⭐ " : ""}${terms ? highlight(cardTitle(c), terms) : esc(cardTitle(c))}${c.private ? " 🔒" : ""}${(c.answers || []).length ? ` <span class="muted">💬${c.answers.length}</span>` : ""}</td>
+      <td class="c-who">${esc(whoOf(c))}</td>
+      <td class="c-loc">${(c.locs || []).map((k) => LOC[k]?.n).filter(Boolean).join(", ") || `<span class="muted">—</span>`}</td>
+      <td class="c-st">${st}</td>
+      <td class="c-date">${fmtDate(c.updatedAt || c.createdAt)}</td></tr>`;
+  }).join("");
+  return `<div data-part="qrows">
+    <div class="filters"><span class="muted">${rows.length} / ${all.length}개</span>${f.type || f.status || f.loc || f.text ? `<button class="btn btn-small" id="qf-reset">필터 지우기</button>` : ""}</div>
+    ${rows.length ? `<div class="tablewrap"><table class="qt">
+      <thead><tr>${th("type", "종류")}${th("title", "제목")}${th("who", "답변자 · 강의")}<th>입지</th>${th("status", "상태")}${th("date", "날짜")}</tr></thead>
+      <tbody>${body}</tbody></table></div>`
+      : waiting() || `<div class="empty">${all.length ? "조건에 맞는 카드가 없어요." : "아직 질문이나 강의메모가 없어요.<br>궁금한 걸 바로 적어 두고, 답을 들으면 채워 넣으세요."}</div>`}</div>`;
+}
+function viewQuestions() {
+  const f = S.qf, openN = liveCards().filter(isOpenQ).length;
+  return `
+    <div class="head"><h2>❓ 질문·강의정리</h2><div class="btns">${isOwner() ? `<button class="btn btn-small" data-new="question">+ 질문</button><button class="btn btn-small" data-new="lecture">+ 강의메모</button>` : ""}</div></div>
+    <div class="filters">
+      <select data-f="type"><option value="">전체 종류</option><option value="question" ${f.type === "question" ? "selected" : ""}>❓ 질문</option><option value="lecture" ${f.type === "lecture" ? "selected" : ""}>📖 강의메모</option></select>
+      <select data-f="status"><option value="">전체 상태</option><option value="open" ${f.status === "open" ? "selected" : ""}>❓ 미해결만 (${openN})</option><option value="done" ${f.status === "done" ? "selected" : ""}>✅ 해결만</option></select>
+      <select data-f="loc"><option value="">전체 입지</option>${LOCS.map(([k, n, i]) => `<option value="${k}" ${f.loc === k ? "selected" : ""}>${i} ${n}</option>`).join("")}</select>
+      <input data-f="text" placeholder="목록 안에서 찾기" value="${esc(f.text)}">
+    </div>
+    ${questionRows()}`;
+}
+function viewThoughts() {
+  const cards = liveCards().filter((c) => c.type === "thought").sort(byRecent);
+  return `
+    <div class="head"><h2>💭 생각정리</h2><div class="btns">${isOwner() ? `<button class="btn btn-small" data-new="thought">+ 생각</button>` : ""}</div></div>
+    <div class="note">생각을 고치면 예전 생각이 자동으로 남아요. 카드를 열어 "이전 생각"에서 흐름을 볼 수 있어요.</div>
+    ${waiting() || listHTML(cards, null, "아직 생각 카드가 없어요.")}`;
+}
+function viewUntagged() {
+  const cards = liveCards().filter(isUntagged).sort(byRecent);
+  return `<div class="head"><h2>🏷 꼬리표 없는 카드</h2></div>
+    <div class="note">꼬리표 없이 적어 둔 카드예요. 눌러서 입지·지역 꼬리표를 붙여 주세요.</div>
+    ${waiting() || listHTML(cards, null, "모든 카드에 꼬리표가 붙어 있어요 👍")}`;
+}
+
+// 검색 결과: 카드 · 임보에 쓴 글 · 판단 기준 · 엑셀 표
+function viewSearch() {
+  const terms = parseQuery(S.q, S.synonyms), T = S.qType;
+  const hits = liveCards()
+    .map((c) => ({ c, s: matchCard(c, terms, searchText(c)) }))
+    .filter((x) => x.s != null && (!T || x.c.type === T))
+    .sort((a, b) => b.s - a.s || byRecent(a.c, b.c));
+  const order = ["question", "lecture", "thought", "memo", "excel", "hojae"];
+  const rep = isOwner() && (!T || T === "report") ? reportSearchHTML(terms) : { n: 0, html: "" };
+  const crit = !T || T === "crit" ? LOCS.filter(([k]) => S.criteria[k] && matchCard({ title: "", body: S.criteria[k] }, terms, "") != null) : [];
+  const typeChips = [["", "전체"], ...order.map((t) => [t, TYPES[t].join(" ")]), ...(isOwner() ? [["report", "📝 임보"]] : []), ["crit", "📌 판단 기준"]]
+    .map(([t, n]) => `<button class="pill ${T === t ? "on" : ""}" data-qt="${t}">${n}</button>`).join("");
+  const xhtml = !T || T === "excel" ? excelSearchHTML(terms) : "";
+  let body = "";
+  for (const t of order) {
+    const g = hits.filter((x) => x.c.type === t).map((x) => x.c);
+    if (g.length) body += `<h3 class="h">${TYPES[t][0]} ${TYPES[t][1]} <span class="muted">${g.length}</span></h3>${listHTML(g, terms)}`;
+  }
+  if (crit.length) body += `<h3 class="h">📌 내 판단 기준 <span class="muted">${crit.length}</span></h3><div class="list">${crit.map(([k, n, i]) => `<div class="item" data-goloc="${k}"><div class="ic">${i}</div><div class="main"><div class="ttl">${n} 판단 기준</div><div class="sn">${snippet(S.criteria[k], terms)}</div></div></div>`).join("")}</div>`;
+  body += rep.html + xhtml;
+  if (!body) body = `<div class="empty small-empty">"${esc(S.q)}"을(를) 찾지 못했어요.<br><span class="muted">설정 → 동의어 사전에 비슷한 말을 넣어 두면 더 잘 찾아요.</span></div>`;
+  return `<div class="head"><h2>🔍 "${esc(S.q)}" <span class="muted">카드 ${hits.length}건${rep.n ? ` · 임보 ${rep.n}건` : ""}</span></h2>
+    <button class="btn btn-small" id="q-clear">✕ 검색 닫기</button></div>
+    <div class="pills">${typeChips}</div>${body}`;
+}
+
+// ───────── 이벤트 연결 ─────────
+function bindContent(v, searching) {
+  const c = $("content");
+  c.querySelectorAll(".item[data-id]").forEach((el) => el.onclick = () => openCard(S.cards.get(el.dataset.id)));
+  c.querySelectorAll("[data-bask]").forEach((b) => b.onclick = (e) => {
+    e.stopPropagation();
+    const cd = S.cards.get(b.dataset.bask);
+    if (cd) openBasket({ kind: "card", id: cd.id, title: cardTitle(cd) }, defaultSec(cd));
+  });
+  c.querySelectorAll("[data-upload]").forEach((b) => b.onclick = () => openUpload({ locs: b.dataset.upload ? [b.dataset.upload] : [] }));
+  c.querySelectorAll("[data-new]").forEach((b) => b.onclick = () => openCard(null, { type: b.dataset.new, locs: b.dataset.loc ? [b.dataset.loc] : [], region: b.dataset.loc && S.region ? S.region : "" }));
+  const crit = $("crit-edit"); if (crit) crit.onclick = () => editCriteria(crit.dataset.k);
+  if (searching) {
+    bindExcelSearch(); bindReportLinks();
+    c.querySelectorAll("[data-qt]").forEach((b) => b.onclick = () => { S.qType = b.dataset.qt; UI.render(); });
+    c.querySelectorAll("[data-goloc]").forEach((b) => b.onclick = () => { clearSearch(); location.hash = "#/loc/" + b.dataset.goloc; });
+    c.querySelectorAll(".xhit").forEach((el) => el.onclick = () => {
+      S.xt = { id: el.dataset.xid, sheet: +el.dataset.xs, q: S.q, sort: -1, dir: 1, page: 0, regionOnly: false };
+      S.q = ""; S.qType = ""; $("q").value = "";
+      if (location.hash === "#/excel/" + el.dataset.xid) UI.render(); else location.hash = "#/excel/" + el.dataset.xid;
+    });
+    $("q-clear").onclick = clearSearch;
+    return;
+  }
+  c.querySelectorAll("[data-hdue]").forEach((a) => a.onclick = () => { S.hv.due = true; S.hv.view = "board"; });
+  c.querySelectorAll("[data-qopen]").forEach((a) => a.onclick = () => { S.qf = { ...S.qf, type: "", status: a.dataset.qopen, loc: "", text: "" }; });
+  if ($("home-quick")) bindHomeQuick();                  // 모르는 주소로 들어와 홈이 보일 때도
+  if (v === "loc") { bindHojae(); bindAuto(); }
+  if (v === "news") bindNews();
+  if (v === "excel") bindExcel();
+  if (v === "report") bindReport();
+  if (v === "grades") { bindGrades(); bindReportLinks(); }
+  if (v === "trash") bindTrash();
+  if (v === "settings") bindSettings();
+  if (v === "type") {
+    bindQ();
+    c.querySelectorAll("select[data-f]").forEach((s) => s.onchange = () => { S.qf[s.dataset.f] = s.value; UI.render(); });
+    const qft = c.querySelector("input[data-f=text]"); let tm;
+    if (qft) qft.oninput = () => { clearTimeout(tm); tm = setTimeout(() => { if (!qft.isConnected) return; S.qf.text = qft.value; drawPart(questionRows()); bindQ(); }, 180); };
+  }
+}
+function bindQ() {
+  const c = $("content");
+  c.querySelectorAll("tr.qrow").forEach((el) => el.onclick = () => openCard(S.cards.get(el.dataset.id)));
+  c.querySelectorAll("th[data-sort]").forEach((th) => th.onclick = () => {
+    const k = th.dataset.sort;
+    S.qf.dir = S.qf.sort === k ? -S.qf.dir : k === "date" ? -1 : 1;
+    S.qf.sort = k; UI.render();
+  });
+  const r = $("qf-reset"); if (r) r.onclick = () => { S.qf = { type: "", status: "", loc: "", text: "", sort: S.qf.sort, dir: S.qf.dir }; UI.render(); };
+}
+
+// ───────── 위쪽 줄 ─────────
+$("btn-quick").onclick = openQuick;
+$("fab").onclick = openQuick;
+let qTimer;
+$("q").addEventListener("input", (e) => {
+  clearTimeout(qTimer);
+  qTimer = setTimeout(() => { S.q = e.target.value; UI.render(); window.scrollTo(0, 0); }, 180);
+});
+$("q").addEventListener("keydown", (e) => { if (e.key === "Escape") clearSearch(); });
+function clearSearch() { clearTimeout(qTimer); const had = S.q; S.q = ""; S.qType = ""; $("q").value = ""; if (had) UI.render(); }
+document.addEventListener("keydown", (e) => {
+  const tag = (e.target.tagName || "").toLowerCase();
+  if (e.key === "/" && !["input", "textarea", "select"].includes(tag) && !modalOpen()) { e.preventDefault(); $("q").focus(); }
+  if (e.key === "Escape" && !e.isComposing && modalOpen()) askClose();
+});
+$("btn-user").onclick = (e) => { e.stopPropagation(); $("user-pop").classList.toggle("hidden"); };
+document.addEventListener("click", () => $("user-pop").classList.add("hidden"));
