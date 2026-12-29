@@ -90,6 +90,21 @@ export function autoHas(r, sl) {
 }
 // 이 슬라이드에 내보낼 내용이 있는지
 export const hasContent = (r, sl) => { const s = repSec(r, sl.id); return !!(s.items.length || T(s.text) || hasGrade(s) || autoHas(r, sl)); };
+// 진도: done 완료 · write 쓰는 중 · items 자료만 담음 · none 안 씀 · blank 빈 자리(PPT에서 직접)
+export const STATES = [["done", "완료"], ["write", "쓰는 중"], ["items", "자료만"], ["none", "안 씀"]];
+const STATE_OF = { "✅": "done", "✍": "write", "🧺": "items", "☐": "none", "⬜": "blank" };
+export const stateKey = (r, sl) => STATE_OF[slideState(r, sl)];
+// 장별·전체 진도 → { all: {done, write, items, none}, n, chs: [{ ch, n, done, next }] } (⬜ 빈 자리는 세지 않음)
+export function progressOf(r) {
+  const all = { done: 0, write: 0, items: 0, none: 0 }; let n = 0;
+  const chs = tocOf(r).map((ch) => {
+    const sl = ch.slides.filter((x) => !x.blank).map((x) => ({ x, k: stateKey(r, x) === "blank" ? "none" : stateKey(r, x) }));
+    sl.forEach(({ k }) => { all[k]++; n++; });
+    const left = sl.find((y) => y.k !== "done");
+    return { ch, n: sl.length, done: sl.filter((y) => y.k === "done").length, started: sl.some((y) => y.k !== "none"), next: ((left && left.x) || ch.slides[0] || {}).id || "" };
+  });
+  return { all, n, chs };
+}
 export function slideState(r, sl) {
   const s = repSec(r, sl.id), a = flagsOf(sl).auto;
   if (s.done) return "✅";

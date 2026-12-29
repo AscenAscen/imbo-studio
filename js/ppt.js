@@ -2,7 +2,7 @@
 // 글이 길면 먼저 글씨를 조금 줄이고, 그래도 넘치면 "(계속)" 장으로 나눔 (슬라이드 밖으로 잘리지 않게 줄 수를 미리 잼)
 import { todayKST } from "./backup.js";
 import { regionLabel } from "./regions.js";
-import { tocOf, allSlides, repSec, flagsOf, zonesOf, zoneKey, gradeRows, top3All, autoHas, hasGrade, hasContent, kwOf, soloName, SPECIAL, ZONE_FIELDS, LIKES, ANAL, GRADE_FILL,
+import { tocOf, chapNums, allSlides, repSec, flagsOf, zonesOf, zoneKey, gradeRows, top3All, autoHas, hasGrade, hasContent, kwOf, soloName, SPECIAL, ZONE_FIELDS, LIKES, ANAL, GRADE_FILL,
   T3_COLS, T3_RATE, JH_COLS, itemText, itemSrc, itemRows, MARK_RE, stripMarks } from "./report.js";
 
 const NAVY = "002060", INK = "111111", MUTE = "7F7F7F", PINK = "FFCCCC";
@@ -110,15 +110,18 @@ function fitCols(headers, rows, total, pt) {
 }
 
 // ───────── 만들기 ─────────
+// PPT에 나갈 것이 있는 슬라이드인지 (⬜ 빈 자리는 점선 틀로 나감)
+export const willExport = (r, sl, pics = {}) => !!(sl.blank || hasContent(r, sl) || pics["sl:" + sl.id]);
 // pics: { 칸이름: {data, w, h} } · 돌려주는 값: { region, slides, more: {슬라이드id: 장 수} }
-export function buildPPT(r, P, pics = {}) {
+// only: 고른 슬라이드 id 모음(Set). 있으면 그 슬라이드만 — 표지·목차 없이, 장 번호는 임보 화면의 번호 그대로
+export function buildPPT(r, P, pics = {}, only = null) {
   P.layout = "LAYOUT_WIDE"; P.author = "에버그로우"; P.title = r.title || "임장보고서";
   let made = 0; const more = {};
   const newSlide = () => { made++; return P.addSlide(); };
   const region = regionLabel(r.region) || "";
   const [yy, mm] = (r.ym || todayKST().slice(0, 7)).split("-");
   // 내보낼 슬라이드 고르기: 자료·글이 있거나 ⬜ 빈 자리
-  const plan = tocOf(r).map((ch) => ({ ch, slides: ch.slides.filter((sl) => sl.blank || hasContent(r, sl) || pics["sl:" + sl.id]) })).filter((x) => x.slides.length);
+  const plan = tocOf(r).map((ch) => ({ ch, slides: ch.slides.filter((sl) => (!only || only.has(sl.id)) && willExport(r, sl, pics)) })).filter((x) => x.slides.length);
   // 붙인 그림: 상자 안에 비율 유지해서 가운데 놓기
   const putPic = (sl, key, x, y, w, h) => {
     const pc = pics[key]; if (!pc) return false;
@@ -126,7 +129,7 @@ export function buildPPT(r, P, pics = {}) {
     sl.addImage({ data: pc.data, x: x + (w - iw) / 2, y: y + (h - ih) / 2, w: iw, h: ih });
     return true;
   };
-  let n = 0; const num = {}; plan.forEach(({ ch }) => { num[ch.id] = ch.num ? ++n : null; });
+  let n = 0; const num = only ? chapNums(tocOf(r)) : {}; if (!only) plan.forEach(({ ch }) => { num[ch.id] = ch.num ? ++n : null; });
   const chName = (ch) => (num[ch.id] ? `${num[ch.id]}. ` : "") + ch.name;
   const barTitle = (ch, sl) => (soloName(ch, sl) ? chName(ch) : `${chName(ch)}  │  ${sl.name}`);
   const page = (title) => {
@@ -152,6 +155,8 @@ export function buildPPT(r, P, pics = {}) {
   };
   const GRID = { border: { type: "solid", pt: 0.75, color: "7F7F7F" }, autoPage: false, fontFace: FONT, color: INK, valign: "middle" };
 
+  if (!only) coverAndToc();
+  function coverAndToc() {
   // 표지 — 로고 없이, 분홍 띠
   const cv = newSlide();
   cv.background = { color: "FFFFFF" };
@@ -174,6 +179,7 @@ export function buildPPT(r, P, pics = {}) {
     });
     tc.addText(runs, { x: 0.8 + ci * 6.1, y: 0.95, w: 5.8, h: 6.0, valign: "top", margin: 0 });
   });
+  }
 
   // 등급 머리: [등급 A] #키워드 #키워드 #키워드 / 근거
   function gradeHead(sl, s) {

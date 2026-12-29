@@ -5,7 +5,7 @@ GitHub Pages 로 열리고, 자료는 Firebase(단지 아틀라스와 같은 프
 
 ## 고칠 때 꼭 지킬 것
 
-- **파일을 고쳐 올리면 `index.html` 의 `v=12` 를 모두 한 번에 올리기** (`v=13`, `v=14` …). 안 바꾸면 브라우저가 예전 파일을 씁니다.
+- **파일을 고쳐 올리면 `index.html` 의 `v=13` 을 모두 한 번에 올리기** (`v=14`, `v=15` …). 안 바꾸면 브라우저가 예전 파일을 씁니다.
 - 새 js 파일을 만들면 `index.html` 의 importmap 목록에도 넣기.
 - `data` 폴더의 `population.json` · `age.json` · `hospitals.json` · `jobs.json` · `data_status.json` 은 자동 수집이 고치는 파일이라 **손으로 올리지 않기**.
 - 이 저장소는 누구나 볼 수 있으니 인증키·비밀번호를 적지 않기 (키는 GitHub Secrets 에만).
@@ -20,7 +20,7 @@ GitHub Pages 로 열리고, 자료는 Firebase(단지 아틀라스와 같은 프
 | `js/auto.js` | 입지 탭의 자동 자료 (인구·직장·교통·학군·환경·공급) |
 | `js/report.js` · `js/reportui.js` · `js/ppt.js` | 임보 자료 / 임보 화면 / PPT 만들기 |
 | `js/settings.js` · `js/backup.js` | 설정·휴지통 / 백업 |
-| `js/atlas.js` | 단지 아틀라스에서 가져오기 |
+| `js/atlas.js` | 단지 아틀라스에서 가져오기 (이 기기에 저장된 자료를 먼저 보여 주고, 새 자료는 뒤에서 확인) |
 | `js/regions.js` · `js/excel.js` · `js/search.js` · `js/kakao.js` · `js/jobfile.js` · `js/localdb.js` | 지역 이름·번호 / 엑셀 읽기 / 검색 / 카카오맵 / 국민연금 파일 읽기 / 이 PC에만 두는 그림 |
 | `scripts/locdata.py` → `scripts/jobs.py` | 인구·연령대·종합병원 → 큰 사업장 자동 수집 |
 | `scripts/news.py` | 호재 뉴스 자동 수집 |
