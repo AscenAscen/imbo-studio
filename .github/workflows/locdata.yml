@@ -1,11 +1,18 @@
 name: 입지 자료 자동 수집
 
-# 한 달에 한 번(매달 3일 새벽) 인구(10년치·동별)와 종합병원 위치를 받아 data 폴더에 저장해요.
-# 처음에는 받을 게 많아서 여러 번 나눠 받아요. 바로 해 보려면 Actions 에서 [Run workflow] 를 누르세요.
+# 매달 3일 새벽에 인구·연령대·종합병원·직장 자료를 받아 data 폴더에 저장해요.
+# 빠진 자료가 있으면 매주 월요일 새벽에 다시 받아요 (빠진 게 없으면 바로 끝나요).
+# 바로 해 보려면 Actions 에서 [Run workflow] 를 누르세요.
 on:
   schedule:
     - cron: "10 21 2 * *"
+    - cron: "10 21 * * 0"
   workflow_dispatch:
+    inputs:
+      cleanup:
+        description: "잘못 올라온 단지 아틀라스 파일 지우기 (처음 한 번만)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -16,21 +23,40 @@ concurrency:
 
 jobs:
   collect:
-    name: 인구·종합병원 받기
+    name: 입지 자료 받기
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # 2026-12-24 에 잘못 올라온 단지 아틀라스 파일 정리. 임보 스튜디오가 쓰지 않는 파일만 적어 두었고, 단지 아틀라스 저장소와는 상관없어요.
+      - name: 잘못 올라온 파일 지우기
+        if: ${{ inputs.cleanup }}
+        run: |
+          git config user.name "imbo-bot"
+          git config user.email "imbo-bot@users.noreply.github.com"
+          git rm -q --ignore-unmatch \
+            css/bundle.css css/onepage.css css/yardmap.css m.html locdata.py js/autosync.js js/bundle.js \
+            js/chartkit.js js/common.js js/compare2.js js/count.js js/cxmap.js js/cxview.js js/data.js \
+            js/grouping.js js/guide.js js/health.js js/imjangmap.js js/kit.js js/land.js js/landboard.js \
+            js/lazy-cmp2.js js/lazy-imjangmap.js js/lazy-onepage.js js/lazy-onepan.js js/lazy-smap.js \
+            js/lazy-yard.js js/lazy-yardmap.js js/m-core.js js/m-home.js js/m-record.js js/market.js \
+            js/migration.js js/monthly.js js/my.js js/naverquote.js js/onepage.js js/onepan.js js/sisemap2.js \
+            js/smapstyles.js js/start.js js/supply.js js/supplymap.js js/survey.js js/tracking.js js/vault.js \
+            js/yard.js js/yardmap.js
+          git diff --cached --quiet || (git commit -m "잘못 올라온 아틀라스 파일 정리" && git pull --rebase && git push)
       - name: 자료 받기
         env:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          KOSIS_API_KEY: ${{ secrets.KOSIS_API_KEY }}
+          RUN_KIND: ${{ github.event_name }}
         run: python scripts/locdata.py
       - name: 저장하기
+        if: ${{ always() }}
         run: |
           git config user.name "imbo-bot"
           git config user.email "imbo-bot@users.noreply.github.com"
           git add data
-          git diff --cached --quiet || (git commit -m "입지 자료 자동 수집" && git push)
+          git diff --cached --quiet || (git commit -m "입지 자료 자동 수집" && git pull --rebase && git push)
