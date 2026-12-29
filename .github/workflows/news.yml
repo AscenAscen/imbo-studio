@@ -4,7 +4,7 @@ name: 호재 뉴스 자동 수집
 # 바로 해 보려면 Actions 화면에서 [Run workflow] 를 누르세요.
 on:
   schedule:
-    - cron: "30 20 * * *"
+    - cron: "37 2,8,20 * * *"
   workflow_dispatch:
 
 permissions:
