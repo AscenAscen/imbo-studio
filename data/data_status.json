@@ -1,5 +1,5 @@
 {
- "at": "2026-12-09 11:02",
+ "at": "2026-12-29 10:05",
  "population": {
   "ok": true,
   "latest": "202611",
@@ -7,13 +7,22 @@
   "missing": 1727,
   "noDong": 0,
   "fails": [],
-  "continueNextRun": true
+  "continueNextRun": true,
+  "why": "인구 API에서 자료를 받지 못했어요. 공공데이터포털에서 '행정안전부_법정동별(행정동 통반단위) 주민등록 인구 및 세대현황' 활용신청과 DATA_GO_KR_KEY 를 확인하세요. <urlopen error timed out>"
  },
  "hospitals": {
   "ok": false,
-  "why": "병원 자료를 받지 못했어요. 공공데이터포털에서 '건강보험심사평가원_병원정보서비스' 활용신청을 확인하세요.",
-  "errors": [
-   "The read operation timed out"
-  ]
+  "count": 0,
+  "why": "병원 자료를 받지 못했어요 (다음 주에 다시 받아요) · <urlopen error timed out>"
+ },
+ "age": {
+  "ok": false,
+  "ym": "",
+  "why": "연령대 자료를 받지 못했어요: <urlopen error timed out>"
+ },
+ "jobs": {
+  "ok": false,
+  "ym": "",
+  "why": "직장 자료를 받지 못했어요: URLError <urlopen error timed out>"
  }
 }
