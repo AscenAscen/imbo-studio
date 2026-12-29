@@ -27,7 +27,7 @@ const repName = (r) => `${r.closed ? "🔒 " : ""}${r.title} (${r.ym || ""})`;
 // ───────── 자동 표 미리보기 ─────────
 function gradesHTML(r) {
   const rows = gradeRows(r);
-  if (!rows.length) return `<div class="muted small">아직 등급을 매긴 슬라이드가 없어요. 인구·직장·교통·학군·환경·공급 슬라이드에서 A/B/C를 골라 주세요.</div>`;
+  if (!rows.length) return `<div class="muted small">아직 등급을 매긴 슬라이드가 없어요. 인구·직장·교통·학군·환경·공급 슬라이드에서 등급을 골라 주세요.</div>`;
   return `<div class="xwrap"><table class="xt gtab"><thead><tr><th>구분</th><th>등급</th><th>핵심 키워드</th><th>근거</th></tr></thead><tbody>${rows.map(({ sl, s }) =>
     `<tr><td>${esc(sl.name)}</td><td>${gradeChip(s.grade)}</td><td>${kwOf(s).map((k) => `#${esc(k)}`).join(" ")}</td><td>${esc(s.reason || "")}</td></tr>`).join("")}</tbody></table></div>`;
 }
@@ -164,7 +164,7 @@ function writeHTML(r, toc, slides) {
         <div class="row wrap mk-bar"><button class="btn btn-small" id="mk-hl" title="고른 글자를 노란 형광으로">🖍 형광</button><button class="btn btn-small" id="mk-red" title="고른 글자를 빨간 굵은 글씨로">🔴 빨강</button><button class="btn btn-small" id="mk-undo" title="이 장표의 이전 글을 골라 되돌려요">↶ 되돌리기</button>
           <span class="muted small">글자를 고르고 누르세요 · <code>==형광==</code> <code>!!빨강!!</code></span></div>
         ${fl.grade ? `<div class="gbox">
-          <div class="row wrap"><span class="lbl0">등급</span>${["A", "B", "C"].map((g) => `<button class="gbtn ${s.grade === g ? "on g" + g : ""}" data-grade="${g}">${g}</button>`).join("")}<span class="muted small">A 강점 · B 보통 · C 약점</span></div>
+          <div class="row wrap"><span class="lbl0">등급</span>${R.gradesOf(cur).map((g) => `<button class="gbtn ${s.grade === g ? "on g" + g : ""}" data-grade="${g}">${g}</button>`).join("")}<span class="muted small">${R.gradesOf(cur).includes("S") ? "S 최고 · " : ""}A 강점 · B 보통 · C 약점</span></div>
           <div class="row wrap"><span class="lbl0">핵심 키워드</span>${[0, 1, 2].map((i) => `<input class="inp kw" data-kw="${i}" maxlength="20" placeholder="키워드 ${i + 1}" value="${esc((s.kw || [])[i] || "")}">`).join("")}</div>
           <div class="row"><span class="lbl0">근거</span><input class="inp" id="g-reason" data-f="reason" maxlength="80" placeholder="한 줄 근거 (예: 강남역 35분 · 신분당 환승)" value="${esc(s.reason || "")}"></div></div>` : ""}
         ${autoBox(r, s, fl.auto, cur)}
@@ -699,7 +699,7 @@ function openTocEditor(rid) {
           <span class="te-num">└</span>
           <input class="inp te-in" data-sl="${ci}.${si}" value="${esc(sl.name)}">
           <label class="chk small" title="PPT에서 직접 채울 자리 (점선 틀)"><input type="checkbox" data-blank="${ci}.${si}" ${sl.blank ? "checked" : ""}> 빈 자리</label>
-          <label class="chk small" title="A/B/C 등급·핵심 키워드 칸"><input type="checkbox" data-gr="${ci}.${si}" ${flagsOf(sl).grade ? "checked" : ""}> 등급</label>
+          <label class="chk small" title="등급·핵심 키워드 칸"><input type="checkbox" data-gr="${ci}.${si}" ${flagsOf(sl).grade ? "checked" : ""}> 등급</label>
           <select class="mini" data-auto="${ci}.${si}" title="자동으로 만들 표">${Object.entries(AUTO_NAMES).map(([v, n]) => `<option value="${v}" ${flagsOf(sl).auto === v ? "selected" : ""}>${v ? n : "자동 표 없음"}</option>`).join("")}</select>
           ${has(sl.id) ? `<span class="chip">자료 있음</span>` : ""}
           <button class="btn btn-small" data-sup="${ci}.${si}">↑</button><button class="btn btn-small" data-sdn="${ci}.${si}">↓</button>
@@ -1158,7 +1158,7 @@ async function exportPPT(rid, form = "") {
 }
 
 // ───────── 📊 지역 등급 비교 ─────────
-const SCORE = { A: 3, B: 2, C: 1 };
+const SCORE = R.GRADE_SCORE;
 S.gv = { last: true, sort: "score", dir: -1 };
 function gradeTable() {
   let reps = repList().filter((r) => gradeRows(r).some((x) => x.s.grade));
@@ -1169,7 +1169,7 @@ function gradeTable() {
   const rows = reps.map((r) => {
     const g = {}; gradeRows(r).forEach(({ sl, s }) => { g[R.GRADE_IDS.has(sl.id) ? sl.id : "n:" + sl.name] = s; });
     const v = Object.values(g).map((s) => SCORE[s.grade]).filter(Boolean);
-    return { r, g, score: v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0, n: ["A", "B", "C"].map((x) => Object.values(g).filter((s) => s.grade === x).length) };
+    return { r, g, score: v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0, n: R.GRADES.map((x) => Object.values(g).filter((s) => s.grade === x).length) };
   });
   const key = S.gv.sort, val = (x) => (key === "score" ? x.score : key === "region" ? R.regionOfRep(x.r) : key === "ym" ? x.r.ym || "" : SCORE[(x.g[key] || {}).grade] || 0);
   rows.sort((a, b) => { const x = val(a), y = val(b); return (x < y ? -1 : x > y ? 1 : 0) * S.gv.dir || b.score - a.score; });
@@ -1180,11 +1180,11 @@ export function viewGrades() {
   const { cols, name, rows } = gradeTable();
   const th = (k, n) => `<th data-gs="${esc(k)}" class="${S.gv.sort === k ? "on" : ""}">${esc(n)}${S.gv.sort === k ? (S.gv.dir < 0 ? " ▼" : " ▲") : ""}</th>`;
   return `<div class="head"><h2>📊 지역 등급 비교</h2><div class="btns wrap"><a class="btn btn-small" href="#/report">← 임보작성</a>${rows.length ? `<button class="btn btn-small" id="gr-x">⬇ 엑셀</button><button class="btn btn-small" id="gr-b">🧺 이 표 담기</button>` : ""}</div></div>
-    <div class="note">임보마다 매긴 A·B·C를 지역별로 모아 견줘요. 등급에 마우스를 올리면 키워드와 근거가 보이고, 지역을 누르면 그 임보가 열려요. 평균은 A=3, B=2, C=1로 계산해요.</div>
+    <div class="note">임보마다 매긴 S·A·B·C를 지역별로 모아 견줘요. 등급에 마우스를 올리면 키워드와 근거가 보이고, 지역을 누르면 그 임보가 열려요. 평균은 S=4, A=3, B=2, C=1로 계산해요.</div>
     <div class="filters"><label class="chk small"><input type="checkbox" id="gr-last" ${S.gv.last ? "checked" : ""}> 지역마다 가장 최근 임보만</label><span class="muted">${rows.length}곳</span></div>
-    ${rows.length ? `<div class="xwrap" data-sk="gr"><table class="xt gtab"><thead><tr>${th("region", "지역")}${th("ym", "월")}${cols.map((k) => th(k, name(k))).join("")}${th("score", "평균")}<th>A·B·C</th></tr></thead><tbody>
+    ${rows.length ? `<div class="xwrap" data-sk="gr"><table class="xt gtab"><thead><tr>${th("region", "지역")}${th("ym", "월")}${cols.map((k) => th(k, name(k))).join("")}${th("score", "평균")}<th>S·A·B·C</th></tr></thead><tbody>
       ${rows.map((x) => `<tr class="click" data-rpgo="${x.r.id}"><td><b>${esc(R.regionOfRep(x.r))}</b> <span class="muted small">${esc(x.r.title)}</span></td><td>${esc(x.r.ym || "")}</td>${cols.map((k) => { const s = x.g[k]; return `<td class="gc" ${s && s.grade ? `data-rpgo="${x.r.id}|${esc((gradeRows(x.r).find((y) => (R.GRADE_IDS.has(y.sl.id) ? y.sl.id : "n:" + y.sl.name) === k) || { sl: {} }).sl.id || "")}"` : ""}>${s ? gradeChip(s.grade, [kwOf(s).map((w) => "#" + w).join(" "), s.reason].filter(Boolean).join("\n")) : `<span class="muted">-</span>`}</td>`; }).join("")}<td><b>${x.score.toFixed(1)}</b></td><td class="muted">${x.n.join(" · ")}</td></tr>`).join("")}</tbody></table></div>`
-      : `<div class="empty">아직 등급을 매긴 임보가 없어요.<br><span class="muted">임보의 인구·직장·교통·학군 같은 슬라이드에서 A/B/C를 골라 주세요.</span></div>`}`;
+      : `<div class="empty">아직 등급을 매긴 임보가 없어요.<br><span class="muted">임보의 인구·직장·교통·학군 같은 슬라이드에서 등급을 골라 주세요.</span></div>`}`;
 }
 export function bindGrades() {
   const c = $("content");

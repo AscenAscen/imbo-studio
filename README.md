@@ -5,7 +5,7 @@ GitHub Pages 로 열리고, 자료는 Firebase(단지 아틀라스와 같은 프
 
 ## 고칠 때 꼭 지킬 것
 
-- **파일을 고쳐 올리면 `index.html` 의 `v=20` 를 모두 한 번에 올리기** (`v=21`, `v=22` …). 안 바꾸면 브라우저가 예전 파일을 씁니다.
+- **파일을 고쳐 올리면 `index.html` 의 `v=21` 를 모두 한 번에 올리기** (`v=22`, `v=23` …). 안 바꾸면 브라우저가 예전 파일을 씁니다.
 - 새 js 파일을 만들면 `index.html` 의 importmap 목록에도 넣기.
 - `data` 폴더의 `population.json` · `age.json` · `hospitals.json` · `jobs.json` · `data_status.json` 은 자동 수집이 고치는 파일이라 **손으로 올리지 않기**.
 - 이 저장소는 누구나 볼 수 있으니 인증키·비밀번호를 적지 않기 (키는 GitHub Secrets 에만).

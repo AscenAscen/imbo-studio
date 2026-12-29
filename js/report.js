@@ -65,7 +65,10 @@ export const SPECIAL = new Set(["market", "zones", "sisemap", "zoneanal"]);   //
 export const ZONE_FIELDS = [["pref", "선호요소"], ["leader", "생활권 대장"], ["invest", "투자생각"]];
 export const LIKES = [["likeH", "상"], ["likeM", "중"], ["likeL", "하"]];
 export const ANAL = [["mood", "현장 분위기"], ["locsum", "입지 정리"], ["prefer", "선호도"], ["demand", "수요"]];
-export const GRADE_FILL = { A: "FFFF00", B: "DDEBF7", C: "D9D9D9" };
+export const GRADES = ["S", "A", "B", "C"], GRADE_SCORE = { S: 4, A: 3, B: 2, C: 1 };
+const S_IDS = new Set(["job", "traffic", "school", "env", "supply"]);   // S 까지 고를 수 있는 입지 장표
+export const gradesOf = (sl) => (S_IDS.has(sl.id) || S_IDS.has(hintOf(sl)) ? GRADES : GRADES.slice(1));
+export const GRADE_FILL = { S: "FFC000", A: "FFFF00", B: "DDEBF7", C: "D9D9D9" };
 export const RATES = ["", "◎", "○", "△", "×"];
 export const T3_COLS = [["name", "단지"], ["size", "평형"], ["price", "매매/전세"], ["low", "저평가"], ["liquid", "환금성"], ["profit", "수익성"], ["principal", "원금보존"], ["risk", "리스크"], ["note", "한줄 판단"]];
 export const T3_RATE = new Set(["low", "liquid", "profit", "principal"]);
