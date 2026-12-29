@@ -629,3 +629,27 @@ button.lnk { background: none; border: 0; padding: 0; color: #9FD0FF; text-decor
 .rgchip { border: 1px solid var(--line); background: var(--panel-2); color: var(--text); border-radius: 999px; padding: 3px 10px; font-size: 12.5px; } .rgchip:hover { border-color: var(--gold); color: var(--gold); }
 .regrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; border: 1px solid var(--line); border-radius: 10px; padding: 7px 11px; margin: 4px 0 8px; font-size: 13.5px; }
 .regrow .btn { margin-left: auto; }
+
+/* ---------- 16단계: 탭 묶기 · 진도표 첫 화면 (2026.12) ---------- */
+.subtabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; min-width: 0; } .subtabs::-webkit-scrollbar { display: none; }
+.subtabs a { white-space: nowrap; padding: 5px 10px; border-radius: 9px; font-size: 13.5px; color: var(--muted); border: 1px solid transparent; }
+.subtabs a:hover { color: var(--text); background: var(--panel-2); } .subtabs a.on { color: var(--gold); border-color: var(--gold-dim); background: #17332b; font-weight: 600; }
+.backbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.bgo { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin: 0 0 12px; }
+.rpboard { columns: 4 300px; column-gap: 12px; }
+.bch { break-inside: avoid; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 8px 10px 9px; margin: 0 0 12px; }
+.bch.full { border-color: rgba(143,209,168,.5); }
+.bch-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; color: var(--gold); padding: 2px 2px 7px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.bch-h label { display: flex; align-items: center; gap: 8px; font-weight: 700; cursor: pointer; } .bch-h .cnt { font-size: 13px; color: var(--muted); font-weight: 600; } .bch.full .cnt { color: var(--ok); }
+.brow { display: flex; align-items: center; gap: 4px; border-radius: 8px; min-height: 36px; font-size: 14px; }
+.brow input { flex: none; width: 18px; height: 18px; margin: 0 4px 0 2px; cursor: pointer; } .brow input:disabled { cursor: default; }
+.brow .nmb { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; text-align: left; background: none; border: 0; color: var(--text); font: inherit; padding: 7px 4px 7px 6px; border-radius: 8px; }
+.brow .nmb:hover { background: var(--panel-2); } .brow .nm { flex: 1; min-width: 0; } .brow .ar { color: var(--muted); }
+.brow.pk { gap: 7px; padding: 0 8px 0 0; cursor: pointer; } .brow.pk:hover { background: var(--panel-2); } .brow.pk.on { background: #17332b; }
+.brow.done .nm { color: var(--muted); } .brow .muted { font-size: 12.5px; }
+.bst { font-size: 12px; white-space: nowrap; color: var(--muted); } .t-done { color: var(--ok); } .t-write { color: var(--gold); } .t-items { color: #7FB3E0; }
+.bcv { border-top: 1px solid var(--line); padding-top: 12px; } .bcv #pbox { max-width: 460px; }
+.rp-head.wr { justify-content: flex-start; } .rp-nm { font-size: 15px; }
+@media (max-width: 700px) {
+  .regionbar .subtabs { flex: 1 0 100%; } .brow { min-height: 42px; } .brow input { width: 22px; height: 22px; } .rp-nm { flex: 1 1 60%; font-size: 14px; } .rp-head.wr .spacer { display: none; } .bgo .btn { width: 100%; justify-content: center; }
+}

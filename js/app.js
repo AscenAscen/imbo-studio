@@ -137,16 +137,17 @@ window.addEventListener("beforeunload", (e) => {
 
 // ───────── 탭 ─────────
 function buildTabs() {
-  const loc = LOCS.map(([k, n, i]) => `<a href="#/loc/${k}" data-v="loc/${k}">${i} ${n}</a>`).join("");
   $("tabs").innerHTML = `
     <a href="#/home" data-v="home">🏠 홈</a>
-    <span class="sep"></span>${loc}<span class="sep"></span>
-    <a href="#/type/question" data-v="type/question">❓ 질문·강의</a>
-    <a href="#/type/thought" data-v="type/thought">💭 생각</a>
-    <span class="sep owner-only"></span>
     <a href="#/report" data-v="report" class="owner-only">📝 임보작성</a>
+    <a href="#/type/question" data-v="type/question">❓ 질문·강의</a>
+    <a href="#/loc/${lastLoc()}" data-v="loc">📍 입지</a>
+    <a href="#/type/thought" data-v="type/thought">💭 생각</a>
     <a href="#/settings" data-v="settings" class="owner-only">⚙ 설정</a>`;
+  $("subtabs").innerHTML = LOCS.map(([k, n, i]) => `<a href="#/loc/${k}" data-v="${k}">${i} ${n}</a>`).join("");
 }
+// 입지 안의 작은 탭: 마지막에 본 것을 기억해서 📍 입지를 누르면 바로 엶
+const lastLoc = () => { const k = LS.get("imbo.loc"); return LOC[k] ? k : LOCS[0][0]; };
 $("region").onchange = (e) => { S.region = e.target.value; LS.set("imbo.region", S.region); UI.render(); };
 $("inc-all").onchange = (e) => { S.incAll = e.target.checked; LS.set("imbo.incAll", S.incAll ? "1" : "0"); UI.render(); };
 
@@ -157,15 +158,25 @@ let lastKey = "", mapOn = false;
 UI.render = () => {
   softDone();
   if (!S.user) return;
+  if (UI.route().v === "loc" && !LOC[UI.route().p]) history.replaceState(null, "", "#/loc/" + lastLoc());
   const { v, p } = UI.route(), searching = S.q.trim().length > 0;
   const key = searching ? "?" : p ? `${v}/${p}` : v, same = key === lastKey;
   if (mapOn && !same) leaveMap();                       // 그리던 지도 그림이 있으면 먼저 물어봄
   mapOn = key === "loc/hojae" && S.hv.view === "map";
   document.querySelectorAll("#tabs a").forEach((a) => {
-    const on = a.dataset.v === key || (v === "grades" && a.dataset.v === "report");
+    const on = a.dataset.v === (searching ? "?" : v === "grades" ? "report" : v === "news" ? "loc" : ["report", "loc"].includes(v) ? v : key);
     if (on && !a.classList.contains("on")) setTimeout(() => a.scrollIntoView({ block: "nearest", inline: "center" }), 0);
     a.classList.toggle("on", on);
   });
+  if (v === "loc") {
+    LS.set("imbo.loc", p); document.querySelector('#tabs a[data-v="loc"]').href = "#/loc/" + p;
+    document.querySelectorAll("#subtabs a").forEach((a) => {
+      const on = a.dataset.v === p;
+      if (on && !a.classList.contains("on")) setTimeout(() => a.scrollIntoView({ block: "nearest", inline: "center" }), 0);
+      a.classList.toggle("on", on);
+    });
+  }
+  if (v === "report") S.rpBack = "";
   $("regionbar").classList.toggle("hidden", searching || v !== "loc");
   if ($("region").value !== S.region) $("region").value = S.region;
   document.body.dataset.view = searching ? "search" : v;
@@ -184,6 +195,7 @@ UI.render = () => {
   else if (v === "report") html = viewReport();
   else if (v === "grades") html = viewGrades();
   else html = viewHome();
+  if (v === "loc" && S.rpBack && !searching) html = `<div class="note backbar"><a class="btn btn-small btn-gold-s" href="#/report/w">← 임보로 돌아가기</a> <span>쓰던 장표: ${esc(S.rpBack)}</span></div>` + html;
   drawContent(html, same);
   if (!same) { if (lastKey) window.scrollTo(0, 0); lastKey = key; }
   bindContent(v, searching);

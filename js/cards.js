@@ -366,7 +366,7 @@ function here() {
   const { v, p } = UI.route();
   if (S.q.trim()) return { locs: [], region: "" };
   if (v === "loc" && LOC[p]) return { locs: [p], region: S.region };
-  if (v === "report") { const r = activeRep(), k = LOC_OF_SLIDE[S.rpSec] || S.rpSec; return { locs: LOC[k] ? [k] : [], region: (r && r.region) || "" }; }
+  if (v === "report") { const r = activeRep(), k = p === "w" ? LOC_OF_SLIDE[S.rpSec] || S.rpSec : ""; return { locs: LOC[k] ? [k] : [], region: (r && r.region) || "" }; }
   return { locs: [], region: "" };
 }
 // 꼬리표 고르기. st = { locs, region, dong, off } 를 그대로 바꿈. 📍 현재 위치는 한 번 켜면 그날 하루 자동

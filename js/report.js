@@ -40,7 +40,11 @@ export function chapNums(toc) {
   return m;
 }
 export const chapLabel = (ch, nums) => (nums[ch.id] ? `${nums[ch.id]}. ` : "") + ch.name;
-export const slideById = (r, id) => allSlides(tocOf(r)).find((s) => s.id === id) || null;
+// 표지는 목차에 없지만 그림 칸을 쓰므로 장표처럼 다룸
+export const COVER = { id: "_cover", name: "표지", ch: { id: "_cover", name: "표지", num: false, slides: [{ id: "_cover", name: "표지" }] } };
+export const slideById = (r, id) => (id === COVER.id ? COVER : allSlides(tocOf(r)).find((s) => s.id === id) || null);
+// 빈 양식의 모양을 고를 때: 기본 장표 id, 없으면 이름으로 짐작
+export const hintOf = (sl) => (DEFAULT_TPL.some((ch) => ch.slides.some((x) => x.id === sl.id)) ? sl.id : (Object.entries(HINT_NAMES).filter(([, nm]) => sl.name.replace(/\s/g, "").includes(nm)).sort((a, b) => b[1].length - a[1].length)[0] || [""])[0]);
 const sameName = (a, b) => a.replace(/\s*정리$/, "") === b.replace(/\s*정리$/, "");
 export const soloName = (ch, sl) => ch.slides.length === 1 && sameName(ch.name, sl.name);
 export function slidePath(r, id) {
@@ -89,39 +93,45 @@ export function autoHas(r, sl) {
   return false;
 }
 // ───────── 그림 자리 ─────────
-// 자리 이름: "sl:슬라이드id"(여러 장) · "zmap"(생활권 지도 1장) · "sise:생활권"(시세지도 1장씩). 저장할 때는 점·콜론 없는 이름(picField)으로
+// 자리 이름: "sl:슬라이드id"(여러 장) · "cover"(표지 1장) · "zmap"(생활권 지도 1장) · "sise:생활권"(시세지도 1장씩) · "anal:생활권"(단지분석 4장씩). 저장할 때는 점·콜론 없는 이름(picField)으로
 export const picField = (key) => key.replace(/[^\w가-힣-]/g, "_");
 export const picsAt = (r, key) => { const l = r && r.pics && r.pics[picField(key)]; return Array.isArray(l) ? l : []; };
 export function slotsOf(r, sl) {
+  if (sl.id === COVER.id) return [{ key: "cover", label: "📕 표지 사진 자리", max: 1 }];
   const a = flagsOf(sl).auto, out = [];
   if (a === "zones" && zonesOf(r).length) out.push({ key: "zmap", label: "🧭 생활권 지도 자리", max: 1 });
   if (a === "sisemap") zonesOf(r).forEach((z) => out.push({ key: "sise:" + zoneKey(z), label: `🗺 ${z.name} 시세지도 자리`, max: 1 }));
+  if (a === "zoneanal") zonesOf(r).forEach((z) => out.push({ key: "anal:" + zoneKey(z), label: `📷 ${z.name} 사진 자리`, max: 4 }));
   out.push({ key: "sl:" + sl.id, label: out.length ? "➕ 다른 그림 (뒤에 장표가 더 생겨요)" : "", max: 12, blank: !!sl.blank });
   return out;
 }
-export const picList = (r) => allSlides(tocOf(r)).flatMap((sl) => slotsOf(r, sl).flatMap(({ key }) => picsAt(r, key).map((m) => ({ key, m, sl }))));
+export const picList = (r) => [COVER, ...allSlides(tocOf(r))].flatMap((sl) => slotsOf(r, sl).flatMap(({ key }) => picsAt(r, key).map((m) => ({ key, m, sl }))));
 
 // 이 슬라이드에 내보낼 내용이 있는지
 export const hasContent = (r, sl) => { const s = repSec(r, sl.id); return !!(s.items.length || picsAt(r, "sl:" + sl.id).length || T(s.text) || hasGrade(s) || autoHas(r, sl)); };
+// 생활권마다 만드는 장표는 생활권 이름만 있다고 쓴 것이 아님 → 그 장표에서 직접 적거나 붙인 것이 있는지
+const ZF = { sisemap: ZONE_FIELDS.concat(LIKES), zonepref: LIKES, zoneanal: ANAL }, ZP = { sisemap: "sise:", zoneanal: "anal:" };
+export const zoneWork = (r, a, z) => ZF[a].some(([f]) => T(z[f])) || !!(ZP[a] && picsAt(r, ZP[a] + zoneKey(z)).length);
+export const isWritten = (r, sl) => { const a = flagsOf(sl).auto, s = repSec(r, sl.id); return hasContent(r, sl) && !(ZP[a] && !s.items.length && !T(s.text) && !picsAt(r, "sl:" + sl.id).length && !zonesOf(r).some((z) => zoneWork(r, a, z))); };
 // 진도: done 완료 · write 쓰는 중 · items 자료만 담음 · none 안 씀 · blank 빈 자리(PPT에서 직접)
 export const STATES = [["done", "완료"], ["write", "쓰는 중"], ["items", "자료만"], ["none", "안 씀"]];
 const STATE_OF = { "✅": "done", "✍": "write", "🧺": "items", "☐": "none", "⬜": "blank" };
 export const stateKey = (r, sl) => STATE_OF[slideState(r, sl)];
-// 장별·전체 진도 → { all: {done, write, items, none}, n, chs: [{ ch, n, done, next }] } (⬜ 빈 자리는 세지 않음)
+// 장별·전체 진도 → { all: {done, write, items, none}, n, chs: [{ ch, n, done }], next } — 완료 체크가 기준 (PPT에서 직접 쓴 장표도 셀 수 있게 ⬜ 빈 자리도 셈)
 export function progressOf(r) {
-  const all = { done: 0, write: 0, items: 0, none: 0 }; let n = 0;
+  const all = { done: 0, write: 0, items: 0, none: 0 }; let n = 0, next = "";
   const chs = tocOf(r).map((ch) => {
-    const sl = ch.slides.filter((x) => !x.blank).map((x) => ({ x, k: stateKey(r, x) === "blank" ? "none" : stateKey(r, x) }));
+    const sl = ch.slides.map((x) => ({ x, k: stateKey(r, x) === "blank" ? "none" : stateKey(r, x) }));
     sl.forEach(({ k }) => { all[k]++; n++; });
-    const left = sl.find((y) => y.k !== "done");
-    return { ch, n: sl.length, done: sl.filter((y) => y.k === "done").length, started: sl.some((y) => y.k !== "none"), next: ((left && left.x) || ch.slides[0] || {}).id || "" };
+    if (!next) next = (sl.find((y) => y.k !== "done") || { x: {} }).x.id || "";
+    return { ch, n: sl.length, done: sl.filter((y) => y.k === "done").length };
   });
-  return { all, n, chs };
+  return { all, n, chs, next };
 }
 export function slideState(r, sl) {
   const s = repSec(r, sl.id), a = flagsOf(sl).auto;
   if (s.done) return "✅";
-  if (T(s.text) || s.grade || (s.top3 || []).length || (s.jh || []).length || T(s.fact) || T(s.feel) || (a && !["grades", "priority"].includes(a) && autoHas(r, sl))) return "✍";
+  if (T(s.text) || s.grade || (s.top3 || []).length || (s.jh || []).length || T(s.fact) || T(s.feel) || (a && !["grades", "priority"].includes(a) && (ZF[a] ? zonesOf(r).some((z) => (a === "sisemap" ? picsAt(r, "sise:" + zoneKey(z)).length > 0 : zoneWork(r, a, z))) : autoHas(r, sl)))) return "✍";
   return s.items.length || slotsOf(r, sl).some((x) => picsAt(r, x.key).length) ? "🧺" : sl.blank ? "⬜" : "☐";
 }
 
@@ -314,11 +324,11 @@ export const stripMarks = (t) => String(t || "").replace(/==([^=\n]+?)==/g, "$1"
 
 // ───────── 내보내기 전 점검 ─────────
 // pages: { 슬라이드id: 장 수 } (ppt.js 의 미리 계산 결과)
-export function checkReport(r, pages, stale) {
+export function checkReport(r, pages, stale, form = "") {
   const slides = allSlides(tocOf(r)), out = [];
   const add = (level, title, list, why) => { if (list.length) out.push({ level, title, list, why }); };
   const nm = (sl) => ({ id: sl.id, name: soloName(sl.ch, sl) ? sl.ch.name : sl.name });
-  add("warn", "내용이 없는 슬라이드", slides.filter((sl) => !sl.blank && !hasContent(r, sl)).map(nm), "PPT에 나가지 않아요");
+  add("warn", "내용이 없는 슬라이드", slides.filter((sl) => !sl.blank && !hasContent(r, sl)).map(nm), form ? "빈 양식으로 나가요" : "PPT에 나가지 않아요");
   add("info", "작성 완료를 안 누른 슬라이드", slides.filter((sl) => !sl.blank && hasContent(r, sl) && !repSec(r, sl.id).done).map(nm), "");
   add("warn", "등급을 안 매긴 입지", slides.filter((sl) => flagsOf(sl).grade && !repSec(r, sl.id).grade && hasContent(r, sl)).map(nm), "한판정리 표에서 등급이 비어요");
   add("warn", "출처가 없는 자료", slides.flatMap((sl) => repSec(r, sl.id).items.filter((it) => !itemSrc(it) && !["memo", "thought"].includes(itemType(it))).map((it) => ({ id: sl.id, name: `${sl.name} · ${itemTitle(it)}` }))), "출처 줄이 비어서 나가요");

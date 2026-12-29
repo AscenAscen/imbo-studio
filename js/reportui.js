@@ -90,29 +90,65 @@ export function viewReport() {
     if (S.loaded.cards) R.migrateReport(r).then(() => UI.render());
     return `<div class="empty">임보를 새 목차로 옮기는 중…</div>`;
   }
-  const toc = tocOf(r), nums = chapNums(toc), slides = allSlides(toc);
-  if (!slides.find((s) => s.id === S.rpSec)) S.rpSec = (slides[0] || {}).id || "";
-  const k = S.rpSec, i0 = slides.findIndex((s) => s.id === k), cur = slides[i0], fl = cur ? flagsOf(cur) : { grade: false, auto: "" };
-  const pg = R.progressOf(r), pick = pickOf(r);
-  const s = repSec(r, k), items = s.items, locKey = R.LOC_OF_SLIDE[k] || k, crit = LOC[locKey] ? S.criteria[locKey] : "", shut = !!r.closed;
+  const toc = tocOf(r), slides = allSlides(toc);
+  if (S.rpAt !== r.id) { S.rpAt = r.id; const [rid, id] = (LS.get(SEC) || "").split("|"); if (rid === r.id) S.rpSec = id; else S.rpSec = ""; }   // 마지막에 쓰던 장표
+  if (S.rpSec && !slides.find((s) => s.id === S.rpSec)) S.rpSec = "";
+  return UI.route().p === "w" ? writeHTML(r, toc, slides) : boardHTML(r, toc, reps);
+}
+const SEC = "imbo.sec";                          // 마지막에 쓰던 장표 (임보id|장표id)
+// 장표 하나를 작성 화면으로 열기
+function openSec(id) { S.rpSec = id; const r = activeRep(); if (r) { S.rpAt = r.id; LS.set(SEC, `${r.id}|${id}`); } if (location.hash === "#/report/w") UI.render(); else location.hash = "#/report/w"; }
+// 이어서 쓸 장표: 마지막에 쓰던 것, 그것을 완료했으면 아직 안 끝난 첫 장표
+const nextSec = (r) => { const last = S.rpSec && slideById(r, S.rpSec), nx = R.progressOf(r).next; return last && (!nx || !repSec(r, last.id).done) ? last : slideById(r, nx) || allSlides(tocOf(r))[0]; };
+const shutNote = (r) => (r.closed ? `<div class="note">🔒 ${new Date(r.closedAt).toLocaleDateString("ko-KR")}에 마감한 임보예요. 담은 자료가 그때 내용으로 굳어 있어서, 카드를 나중에 고쳐도 이 임보는 바뀌지 않아요. PPT는 그대로 만들 수 있어요.</div>` : "");
+
+// ───────── ① 진도표 (첫 화면) ─────────
+function boardHTML(r, toc, reps) {
+  const nums = chapNums(toc), pg = R.progressOf(r), pick = pickOf(r), shut = !!r.closed, last = S.rpSec && slideById(r, S.rpSec), go = nextSec(r);
+  const row = (sl) => {
+    const s = repSec(r, sl.id), k = R.stateKey(r, sl), nm = esc(sl.name), n = s.items.length, g = R.slotsOf(r, sl).reduce((a, x) => a + R.picsAt(r, x.key).length, 0);
+    const info = `${s.grade ? gradeChip(s.grade) : ""}${n ? `<span class="muted" title="담은 자료">🧺${n}</span>` : ""}${g ? `<span class="muted" title="붙인 그림">🖼${g}</span>` : ""}<span class="bst t-${k}">${ST_NAME(k)}</span>`;
+    return pick ? `<label class="brow pk ${pick.has(sl.id) ? "on" : ""}"><input type="checkbox" data-pk1="${esc(sl.id)}" ${pick.has(sl.id) ? "checked" : ""} aria-label="${nm} 고르기"><span class="nm">${nm}</span>${info}</label>`
+      : `<div class="brow ${k === "done" ? "done" : ""}"><input type="checkbox" class="dn" data-dn="${esc(sl.id)}" ${s.done ? "checked" : ""} ${shut ? "disabled" : ""} aria-label="${nm} 완료" title="완료했으면 눌러 주세요"><button class="nmb" data-sec="${esc(sl.id)}"><span class="nm">${nm}</span>${info}<span class="ar" aria-hidden="true">›</span></button></div>`;
+  };
+  const cv = R.picsAt(r, "cover").length;
   return `
-    <div class="head rp-head"><h2>📝 임보작성</h2><select id="rp-sel" class="sel">${reps.map((x) => `<option value="${x.id}" ${x.id === r.id ? "selected" : ""}>${esc(repName(x))}</option>`).join("")}</select>
-      <button class="btn btn-small ${pick ? "on" : ""}" id="rp-pick" title="고른 장표만 PPT로 받기">☑ 장표 골라 받기</button>
+    <div class="head rp-head"><h2>📝 임보작성</h2><select id="rp-sel" class="sel" aria-label="임보 고르기">${reps.map((x) => `<option value="${x.id}" ${x.id === r.id ? "selected" : ""}>${esc(repName(x))}</option>`).join("")}</select>
+      <button class="btn btn-small ${pick ? "on" : ""}" id="rp-pick" title="고른 장표만 PPT로 받기 (안 쓴 장표는 빈 양식으로)">☑ 장표 골라 받기</button>
       <button class="btn btn-small btn-gold-s" id="rp-ppt">⬇ PPT로 내보내기</button>
       <div class="btns wrap"><button class="btn btn-small" id="rp-new">+ 새 임보</button><button class="btn btn-small" id="rp-edit">✏ 정보</button>
         ${shut ? "" : `<button class="btn btn-small" id="rp-gather" title="인구·공급·학군·호재 등을 각 슬라이드에 한 번에">⚡ 이 지역 자료 한 번에 담기</button>
         <button class="btn btn-small" id="rp-atlas" title="단지 아틀라스 자료 가져오기 (읽기만)">🔗 아틀라스</button><button class="btn btn-small" id="rp-toced">🗂 목차 편집</button>`}
         <a class="btn btn-small" href="#/grades">📊 등급 비교</a>
-        <button class="btn btn-small" id="rp-close">${shut ? "🔓 마감 풀기" : "🔒 마감"}</button><button class="btn btn-small danger" id="rp-del" title="임보를 휴지통으로">🗑</button></div></div>
-    ${shut ? `<div class="note">🔒 ${new Date(r.closedAt).toLocaleDateString("ko-KR")}에 마감한 임보예요. 담은 자료가 그때 내용으로 굳어 있어서, 카드를 나중에 고쳐도 이 임보는 바뀌지 않아요. PPT는 그대로 만들 수 있어요.</div>` : ""}
-    ${progressHTML(r, pg, nums, k)}
-    ${pick ? pickBar(r, pick) : ""}
+        <button class="btn btn-small" id="rp-close">${shut ? "🔓 마감 풀기" : "🔒 마감"}</button><button class="btn btn-small danger" id="rp-del" title="임보를 휴지통으로" aria-label="임보를 휴지통으로">🗑</button></div></div>
+    ${shutNote(r)}
+    ${progressHTML(r, pg)}
+    ${pick ? pickBar(r, pick) : `<div class="bgo"><button class="btn btn-gold-s" id="rp-go">▶ ${last ? (go.id === last.id ? "이어서 쓰기" : "다음 장표 쓰기") : "쓰기 시작"}: ${esc(soloName(go.ch, go) ? go.ch.name : go.name)}</button><span class="muted small">장표 이름을 누르면 작성 화면이 열려요${shut ? "" : " · 다 했으면 앞의 네모를 눌러 완료 표시 (PPT에서 직접 쓴 장표도 눌러 두세요)"}</span></div>`}
+    <div class="rpboard">${toc.map((ch, ci) => {
+      const p = pg.chs[ci], ids = ch.slides.map((x) => x.id), on = pick ? ids.filter((x) => pick.has(x)).length : 0, nm = esc(chapLabel(ch, nums));
+      return `<section class="bch ${p.n && p.done === p.n ? "full" : ""}"><div class="bch-h">${pick ? `<label><input type="checkbox" data-pkch="${ch.id}" ${on && on === ids.length ? "checked" : ""} ${on && on < ids.length ? "data-half" : ""} aria-label="${esc(ch.name)} 장 전체 고르기"> ${nm}</label>` : `<b>${nm}</b>`}<span class="cnt">${p.n && p.done === p.n ? "✓ " : ""}${p.done}/${p.n}</span></div>${ch.slides.map(row).join("")}</section>`;
+    }).join("")}</div>
+    ${pick ? "" : `<div class="bcv"><button class="btn btn-small ${S.cvOpen ? "on" : ""}" id="cv-tg" aria-expanded="${!!S.cvOpen}">📕 표지 사진 ${cv ? "✓" : "(선택)"} ${S.cvOpen ? "▴" : "▾"}</button> <span class="muted small">PPT 첫 장에 들어갈 대표 사진이에요</span>
+      ${S.cvOpen ? `<div id="pbox">${picsHTML(r, R.COVER, shut)}</div>` : ""}</div>`}`;
+}
+
+// ───────── ② 작성 화면 (장표 하나) ─────────
+function writeHTML(r, toc, slides) {
+  if (!S.rpSec) S.rpSec = R.progressOf(r).next || (slides[0] || {}).id || "";
+  const nums = chapNums(toc), k = S.rpSec, i0 = slides.findIndex((s) => s.id === k), cur = slides[i0], fl = cur ? flagsOf(cur) : { grade: false, auto: "" };
+  const pg = R.progressOf(r);
+  const s = repSec(r, k), items = s.items, locKey = R.LOC_OF_SLIDE[k] || k, crit = LOC[locKey] ? S.criteria[locKey] : "", shut = !!r.closed;
+  return `
+    <div class="head rp-head wr"><a class="btn btn-small btn-gold-s" id="rp-back" href="#/report">← 진도표</a><b class="rp-nm">${esc(repName(r))}</b>
+      <span class="muted small">완료 ${pg.all.done}/${pg.n}</span>${shut ? `<span class="muted small">📍 ${esc(regionLabel(r.region) || "지역 없음")}</span>` : `<button class="rgchip" id="rp-reg" title="임보 지역 바꾸기">📍 ${esc(regionLabel(r.region) || "지역 고르기")} ▾</button>`}
+      <span class="spacer"></span><button class="btn btn-small" id="rp-ppt">⬇ 전체 PPT</button></div>
+    ${shutNote(r)}
     <div class="rp-nav"><button class="btn" id="rp-prev" ${i0 > 0 ? "" : "disabled"} aria-label="앞 슬라이드">◀</button><select id="rp-slide" class="inp">${slideOptions(r, k, true)}</select><button class="btn" id="rp-next" ${i0 < slides.length - 1 ? "" : "disabled"} aria-label="다음 슬라이드">▶</button></div>
-    <div class="rp ${fl.grade || fl.auto ? "wide" : ""} ${shut ? "shut" : ""} ${boxOn(r, cur) ? "" : "solo"} ${pick ? "picking" : ""}">
+    <div class="rp ${fl.grade || fl.auto ? "wide" : ""} ${shut ? "shut" : ""} ${boxOn(r, cur) ? "" : "solo"}">
       <div class="rp-toc" data-sk="toc">${toc.map((ch, ci) => {
-        const p = pg.chs[ci], ids = ch.slides.map((x) => x.id), on = pick ? ids.filter((x) => pick.has(x)).length : 0;
-        return `<div class="toc-ch">${pick ? `<label><input type="checkbox" data-pkch="${ch.id}" ${on && on === ids.length ? "checked" : ""} ${on && on < ids.length ? "data-half" : ""} aria-label="${esc(ch.name)} 장 전체 고르기"> ${esc(chapLabel(ch, nums))}</label>` : `<span>${esc(chapLabel(ch, nums))}</span>`}<span class="muted">${p.n ? `${p.done}/${p.n}` : ""}</span></div>
-          ${ch.slides.map((sl) => `<div class="toc-r">${pick ? `<input type="checkbox" data-pk1="${esc(sl.id)}" ${pick.has(sl.id) ? "checked" : ""} aria-label="${esc(sl.name)} 고르기">` : ""}<button class="toc ${sl.id === k ? "on" : ""}" data-sec="${sl.id}">${stDot(r, sl)}<span class="nm">${esc(sl.name)}</span>${repSec(r, sl.id).items.length ? `<span class="muted" title="담은 자료">🧺${repSec(r, sl.id).items.length}</span>` : ""}</button></div>`).join("")}`;
+        const p = pg.chs[ci];
+        return `<div class="toc-ch"><span>${esc(chapLabel(ch, nums))}</span><span class="muted">${p.n ? `${p.done}/${p.n}` : ""}</span></div>
+          ${ch.slides.map((sl) => `<div class="toc-r"><button class="toc ${sl.id === k ? "on" : ""}" data-sec="${sl.id}">${stDot(r, sl)}<span class="nm">${esc(sl.name)}</span>${repSec(r, sl.id).items.length ? `<span class="muted" title="담은 자료">🧺${repSec(r, sl.id).items.length}</span>` : ""}</button></div>`).join("")}`;
       }).join("")}</div>
       ${boxOn(r, cur) ? `<div class="rp-items" id="bx">${boxHTML(r, cur, items, shut)}</div>` : ""}
       <div class="rp-write">
@@ -134,7 +170,7 @@ export function viewReport() {
           ${cur && cur.concl ? `<span class="spacer"></span><button class="btn btn-small" id="rp-thought">💭 생각정리로 저장</button>` : ""}</div>
       </fieldset>
       ${shut ? `<div id="pbox">${picsHTML(r, cur, true)}</div>` : ""}
-      <div class="rp-one"><button class="btn btn-small" id="rp-one">⬇ 이 장표만 PPT로</button><span class="muted small">표지·목차 없이 “${esc(soloName(cur.ch, cur) ? chapLabel(cur.ch, nums) : cur.name)}” 장표만 받아요</span></div>
+      <div class="rp-one"><button class="btn btn-small" id="rp-one">⬇ 이 장표만 PPT로</button><button class="btn btn-small" id="rp-form" title="쓴 내용 없이 칸만 있는 PPT">⬇ 빈 양식</button><span class="muted small">표지·목차 없이 이 장표만 받아요 · 적은 내용이 없으면 빈 양식으로 나와요</span></div>
       </div>
     </div>`;
 }
@@ -149,14 +185,14 @@ function textBox(r, cur, s, fl) {
 }
 
 // ───────── 진도판 ─────────
-const stDot = (r, sl) => { const k = R.stateKey(r, sl), n = k === "blank" ? "빈 자리 (PPT에서 직접)" : R.STATES.find((x) => x[0] === k)[1]; return `<i class="st st-${k}" role="img" aria-label="${n}" title="${n}"></i>`; };
-function progressHTML(r, pg, nums, k) {
+const ST_NAME = (k) => (k === "blank" ? "PPT에서 직접" : R.STATES.find((x) => x[0] === k)[1]);
+const stDot = (r, sl) => { const k = R.stateKey(r, sl), n = ST_NAME(k); return `<i class="st st-${k}" role="img" aria-label="${n}" title="${n}"></i>`; };
+function progressHTML(r, pg) {
   const pct = pg.n ? Math.round((pg.all.done / pg.n) * 100) : 0;
   return `<div class="pgb"><div class="pgb-top"><b>완료 ${pg.all.done}/${pg.n}</b><span class="pgb-pct">${pct}%</span>
       <div class="pgb-bar" role="img" aria-label="완료 ${pct}%">${R.STATES.map(([s]) => (pg.all[s] ? `<i class="st-${s}" style="flex:${pg.all[s]}"></i>` : "")).join("")}</div>
       <span class="pgb-lg">${R.STATES.map(([s, n]) => `<span><i class="st st-${s}"></i>${n} ${pg.all[s]}</span>`).join("")}</span>
-      <span class="muted">${r.closed ? "" : `<button class="rgchip" id="rp-reg" title="임보 지역 바꾸기">📍 ${esc(regionLabel(r.region) || "지역 고르기")} ▾</button>`}${r.closed ? esc(regionLabel(r.region) || "지역 없음") : ""} · ${esc(r.ym || "")}</span></div>
-    <div class="pgb-ch">${pg.chs.filter((c) => c.n).map((c) => `<button class="pchip ${c.done === c.n ? "full" : c.started ? "half" : ""} ${c.ch.slides.some((x) => x.id === k) ? "here" : ""}" data-pgo="${esc(c.next)}" title="${c.done === c.n ? "모두 완료했어요" : "누르면 이 장에서 아직 안 끝난 장표로 가요"}">${c.done === c.n ? "✓ " : ""}${esc(chapLabel(c.ch, nums))} <b>${c.done}/${c.n}</b></button>`).join("")}</div></div>`;
+      <span class="muted">${r.closed ? "" : `<button class="rgchip" id="rp-reg" title="임보 지역 바꾸기">📍 ${esc(regionLabel(r.region) || "지역 고르기")} ▾</button>`}${r.closed ? esc(regionLabel(r.region) || "지역 없음") : ""} · ${esc(r.ym || "")} <span class="small" id="rp-saved">${esc(saveState)}</span></span></div></div>`;
 }
 
 // ───────── 📚 자료함 (다른 탭에 가지 않고 담기) ─────────
@@ -184,7 +220,7 @@ async function drawAuto(rid, cur) {
   const el = $("bx-body"), r = S.reports.get(rid), k = cur.id, mine = autoKeys(r, k), loc = R.LOC_OF_SLIDE[k] || k;
   if (!r.region) { el.innerHTML = `<div class="empty small-empty">임보의 지역을 먼저 골라 주세요.<br><button class="btn btn-small mt" id="bx-reg">📍 지역 고르기</button></div>`; $("bx-reg").onclick = () => openRegion(rid); return; }
   const keys = BX.allAuto || !mine.length ? (BX.allAuto ? null : []) : mine;
-  const map = ["traffic", "env"].includes(loc) ? `<div class="note small">🗺 ${esc(LOC[loc].n)} 지도 자료는 넓은 화면이 필요해서 <button class="lnk" data-goloc="${loc}">${LOC[loc].i} ${esc(LOC[loc].n)} 탭</button>에서 담아요. 임보작성으로 돌아오면 이 장표가 그대로 열려요.</div>` : "";
+  const map = ["traffic", "env"].includes(loc) ? `<div class="note small">🗺 ${esc(LOC[loc].n)} 지도 자료는 넓은 화면이 필요해서 <button class="lnk" data-goloc="${loc}">${LOC[loc].i} ${esc(LOC[loc].n)} 탭</button>에서 담아요. 다 담으면 맨 위의 <b>← 임보로 돌아가기</b>를 눌러 이 장표로 와요.</div>` : "";
   const foot = BX.allAuto ? "" : `<button class="btn btn-small" id="bx-all">${mine.length ? "다른 자동 자료도 보기" : "이 지역의 자동 자료 모두 보기"}</button>`;
   const paint = (list) => {
     const has = (it) => repSec(S.reports.get(rid), k).items.some((x) => x.auto === it.auto);
@@ -204,7 +240,7 @@ async function drawAuto(rid, cur) {
   const list = await gather(r.region, keys); AU.key = id; const first = !AU.list || JSON.stringify(AU.list) !== JSON.stringify(list); AU.list = list;
   if (first && el.isConnected && BX.k === k && BX.tab === "auto") paint(list); else if (el.isConnected && !el.querySelector(".list")) paint(list);
 }
-const goLoc = (rid, loc) => { const r = S.reports.get(rid); if (r.region) { S.region = r.region; LS.set("imbo.region", r.region); } location.hash = "#/loc/" + loc; };
+const goLoc = (rid, loc) => { const r = S.reports.get(rid); if (r.region) { S.region = r.region; LS.set("imbo.region", r.region); } S.rpBack = slidePath(r, S.rpSec); location.hash = "#/loc/" + loc; };
 // 담기 하나 (자동 자료 · 카드)
 function take(rid, k, item) {
   const res = addItem(rid, k, item, 0);
@@ -276,13 +312,13 @@ function bindBox(rid, cur) {
 }
 
 // ───────── ☑ 장표 골라 받기 ─────────
-let PK = null;                                    // { rid, ids: Set } — 고르는 중일 때만
+let PK = null;                                    // { rid, ids: Set, form: 빈 양식으로만 } — 고르는 중일 때만
 const pickOf = (r) => (PK && PK.rid === r.id ? PK.ids : null);
 function pickBar(r, ids) {
-  const n = allSlides(tocOf(r)).filter((s) => ids.has(s.id)).length;
-  return `<div class="pkbar"><span><b>${n}개</b> 고름 <span class="muted small">— 목차에서 네모 칸을 눌러 고르세요</span></span>
-    <button class="btn btn-small" data-pkset="done">✅ 완료한 것만</button><button class="btn btn-small" data-pkset="all">모두</button><button class="btn btn-small" data-pkset="none">모두 풀기</button>
-    <span class="spacer"></span><button class="btn btn-small" id="pk-x">닫기</button><button class="btn btn-small btn-gold-s" id="pk-go" ${n ? "" : "disabled"}>⬇ 고른 장표 받기</button></div>`;
+  const sel = allSlides(tocOf(r)).filter((s) => ids.has(s.id)), n = sel.length, w = sel.filter((sl) => R.isWritten(r, sl)).length;
+  return `<div class="pkbar"><span><b>${n}개</b> 고름 <span class="muted small">${!n ? "— 아래에서 받을 장표를 눌러 고르세요" : PK.form ? "— 모두 빈 양식으로 받아요" : `— 쓴 장표 ${w}개는 내용대로${n - w ? `, 안 쓴 ${n - w}개는 빈 양식으로` : ""}`}</span></span>
+    <button class="btn btn-small" data-pkset="done">✅ 완료한 것</button><button class="btn btn-small" data-pkset="todo">☐ 안 쓴 것</button><button class="btn btn-small" data-pkset="all">모두</button><button class="btn btn-small" data-pkset="none">모두 풀기</button>
+    <span class="spacer"></span><label class="chk small" title="쓴 내용 없이 칸만 있는 PPT로 받아요"><input type="checkbox" id="pk-form" ${PK.form ? "checked" : ""}> 빈 양식으로만</label><button class="btn btn-small" id="pk-x">닫기</button><button class="btn btn-small btn-gold-s" id="pk-go" ${n ? "" : "disabled"}>⬇ 고른 장표 받기</button></div>`;
 }
 function autoBox(r, s, a) {
   const box = (title, body) => `<div class="abox"><div class="lbl0">${title}</div>${body}</div>`;
@@ -316,48 +352,69 @@ function itemHTML(r, it, idx, shut) {
       </div>`}</div></div>`;
 }
 
-export function bindReport() {
-  const c = $("content");
-  const nb = $("rp-new"); if (nb) nb.onclick = () => openNewReport();
-  if (!$("rp-text")) return;
-  const rid = activeRep().id, k = S.rpSec, now = () => S.reports.get(rid), sec = () => repSec(now(), k), cur = slideById(now(), k);
-  const ask = (p) => p.catch((e) => toast("저장 실패: " + errText(e), true));
-  const go = (id, top) => { flush(rid).catch(() => {}); S.rpSec = id; UI.render(); if (top && window.innerWidth <= 1000) { const el = document.querySelector(".rp-nav"); if (el) el.scrollIntoView({ block: "start" }); } };
-  $("rp-sel").onchange = (e) => { flush(rid).catch(() => {}); setActive(e.target.value); UI.render(); };
-  c.querySelectorAll("[data-sec]").forEach((b) => b.onclick = () => go(b.dataset.sec));
-  const ids = allSlides(tocOf(now())).map((s) => s.id), at = ids.indexOf(k);
-  $("rp-slide").onchange = (e) => { const v = e.target.value; e.target.blur(); go(v, true); };
-  $("rp-prev").onclick = () => go(ids[at - 1], true); $("rp-next").onclick = () => go(ids[at + 1], true);
-  $("rp-edit").onclick = () => openRepInfo(rid);
-  const rg = $("rp-reg"); if (rg) rg.onclick = () => openRegion(rid);
+// 진도표와 작성 화면에 함께 있는 것
+function bindBoth(rid) {
   $("rp-ppt").onclick = () => openExport(rid);
-  bindBox(rid, cur); bindPics(rid, cur); preparePics(rid);
-  c.querySelectorAll("[data-pgo]").forEach((b) => b.onclick = () => go(b.dataset.pgo, true));
-  $("rp-one").onclick = () => exportSome(rid, new Set([k]), $("rp-one"));
-  $("rp-pick").onclick = () => { PK = pickOf(now()) ? null : { rid, ids: new Set() }; UI.render(); };
+  const rg = $("rp-reg"); if (rg) rg.onclick = () => openRegion(rid);
+  preparePics(rid);
+  OP.warmOp(S.user.uid, S.reports.get(rid).region, () => !atlasOpen()).catch(() => {});
+  AT.warm(S.user.uid, () => !atlasOpen()).catch(() => {});      // 🔗 아틀라스를 누르기 전에 미리 준비
+}
+function bindBoard(rid) {
+  const c = $("content"), now = () => S.reports.get(rid);
+  $("rp-sel").onchange = (e) => { flush(rid).catch(() => {}); setActive(e.target.value); UI.render(); };
+  $("rp-edit").onclick = () => openRepInfo(rid);
+  c.querySelectorAll("[data-sec]").forEach((b) => b.onclick = () => openSec(b.dataset.sec));
+  const g = $("rp-go"); if (g) g.onclick = () => openSec(nextSec(now()).id);
+  c.querySelectorAll("[data-dn]").forEach((b) => b.onchange = () => { setSec(rid, b.dataset.dn, { done: b.checked }, 0).catch((e) => toast("저장 실패: " + errText(e), true)); UI.render(); const el = c.querySelector(`[data-dn="${CSS.escape(b.dataset.dn)}"]`); if (el) el.focus({ preventScroll: true }); });
+  const cv = $("cv-tg"); if (cv) cv.onclick = () => { S.cvOpen = !S.cvOpen; UI.render(); };
+  if ($("pbox")) bindPics(rid, R.COVER);
+  $("rp-pick").onclick = () => { PK = pickOf(now()) ? null : { rid, ids: new Set(), form: false }; UI.render(); };
   const ids0 = pickOf(now());
   if (ids0) {
     const flip = (list, on) => { list.forEach((x) => (on ? ids0.add(x) : ids0.delete(x))); UI.render(); };
     c.querySelectorAll("[data-pk1]").forEach((b) => b.onchange = () => flip([b.dataset.pk1], b.checked));
     c.querySelectorAll("[data-pkch]").forEach((b) => { b.indeterminate = b.dataset.half !== undefined; b.onchange = () => flip(tocOf(now()).find((x) => x.id === b.dataset.pkch).slides.map((x) => x.id), b.checked); });
-    c.querySelectorAll("[data-pkset]").forEach((b) => b.onclick = () => { ids0.clear(); const w = b.dataset.pkset; flip(w === "none" ? [] : allSlides(tocOf(now())).filter((x) => w === "all" || repSec(now(), x.id).done).map((x) => x.id), true); if (w === "done" && !ids0.size) toast("아직 완료한 장표가 없어요", true); });
+    c.querySelectorAll("[data-pkset]").forEach((b) => b.onclick = () => {
+      ids0.clear(); const w = b.dataset.pkset, all = allSlides(tocOf(now()));
+      flip((w === "none" ? [] : w === "all" ? all : all.filter((x) => (w === "done" ? repSec(now(), x.id).done : ["none", "blank"].includes(R.stateKey(now(), x))))).map((x) => x.id), true);
+      if (!ids0.size && w !== "none") toast(w === "done" ? "아직 완료한 장표가 없어요" : "안 쓴 장표가 없어요", true); });
+    $("pk-form").onchange = (e) => { PK.form = e.target.checked; UI.render(); };
     $("pk-x").onclick = () => { PK = null; UI.render(); };
-    $("pk-go").onclick = () => exportSome(rid, new Set(ids0), $("pk-go"));
+    $("pk-go").onclick = () => exportSome(rid, new Set(ids0), $("pk-go"), PK.form ? "only" : "fill");
   }
-  OP.warmOp(S.user.uid, now().region, () => !atlasOpen()).catch(() => {});
-  AT.warm(S.user.uid, () => !atlasOpen()).catch(() => {});      // 🔗 아틀라스를 누르기 전에 미리 준비
+  bindBoth(rid);
   $("rp-close").onclick = () => toggleClose(rid);
   $("rp-del").onclick = async () => {
     const r = now();
     if (!confirm(`"${r.title}" 임보를 휴지통으로 옮길까요? (30일 보관)\n담은 카드 자체는 지워지지 않아요.`)) return;
     try { const how = await setRep(rid, { deleted: true, deletedAt: Date.now() }, 0); LS.del("imbo.report"); toast(savedMsg(how, "휴지통으로 옮겼어요 (30일 보관)")); UI.render(); } catch (e) { toast("실패: " + errText(e), true); }
   };
-  c.querySelectorAll("[data-open]").forEach((b) => b.onclick = () => openCard(S.cards.get(b.dataset.open)));
   if (now().closed) return;
-
   $("rp-toced").onclick = () => openTocEditor(rid);
   $("rp-atlas").onclick = () => openAtlas(rid);
   $("rp-gather").onclick = () => openGather(rid);
+}
+
+export function bindReport() {
+  const c = $("content");
+  const nb = $("rp-new"); if (nb) nb.onclick = () => openNewReport();
+  if ($("rp-pick")) return bindBoard(activeRep().id);
+  if (!$("rp-text")) return;
+  const rid = activeRep().id, k = S.rpSec, now = () => S.reports.get(rid), sec = () => repSec(now(), k), cur = slideById(now(), k);
+  const ask = (p) => p.catch((e) => toast("저장 실패: " + errText(e), true));
+  const go = (id, top) => { flush(rid).catch(() => {}); openSec(id); if (top && window.innerWidth <= 1000) { const el = document.querySelector(".rp-nav"); if (el) el.scrollIntoView({ block: "start" }); } };
+  c.querySelectorAll("[data-sec]").forEach((b) => b.onclick = () => go(b.dataset.sec));
+  const ids = allSlides(tocOf(now())).map((s) => s.id), at = ids.indexOf(k);
+  $("rp-slide").onchange = (e) => { const v = e.target.value; e.target.blur(); go(v, true); };
+  $("rp-prev").onclick = () => go(ids[at - 1], true); $("rp-next").onclick = () => go(ids[at + 1], true);
+  bindBox(rid, cur); bindPics(rid, cur);
+  $("rp-one").onclick = () => exportSome(rid, new Set([k]), $("rp-one"));
+  const rf0 = $("rp-form"); if (rf0) rf0.onclick = () => exportSome(rid, new Set([k]), rf0, "only");
+  bindBoth(rid);
+  c.querySelectorAll("[data-open]").forEach((b) => b.onclick = () => openCard(S.cards.get(b.dataset.open)));
+  if (now().closed) return;
+
   // 글을 적으면: 화면의 값을 바로 고치고, 바뀐 칸만 0.6초 뒤에 저장 (칸을 떠나면 바로)
   const pane = c.querySelector(".rp-write"), ta = $("rp-text"), pv = $("rp-prev-text");
   const rdef = cur && ROWDEFS[flagsOf(cur).auto], rf = rdef ? rdef.field : "top3";
@@ -870,7 +927,7 @@ function mountAtlas(root, rid, V, slide = "") {
           if (res === "full") return toast("이 임보에 담은 자료가 너무 많아요. 큰 표를 빼거나 새 임보에 담아 주세요", true);
           how = await flush(rid);
         }
-        if (!slide) { S.atTab = V.tab; setActive(rid); S.rpSec = k; closeModal(); } toast(savedMsg(how, `🧺 ${slidePath(S.reports.get(rid), k)} 에 담았어요${note}`)); UI.render();
+        if (!slide) { S.atTab = V.tab; setActive(rid); closeModal(); } toast(savedMsg(how, `🧺 ${slidePath(S.reports.get(rid), k)} 에 담았어요${note}`)); if (slide) UI.render(); else openSec(k);
       } catch (e) { toast("담기 실패: " + errText(e), true); }
     });
   };
@@ -893,7 +950,7 @@ function mountAtlas(root, rid, V, slide = "") {
 let PS = { k: "", key: "" };                     // 그림을 넣을 자리 (장표마다)
 function slotNow(r, cur) {
   const l = R.slotsOf(r, cur);
-  if (PS.k !== cur.id || !l.find((x) => x.key === PS.key)) PS = { k: cur.id, key: (l.find((x) => x.max === 1 && !R.picsAt(r, x.key).length) || l[l.length - 1]).key };
+  if (PS.k !== cur.id || !l.find((x) => x.key === PS.key)) PS = { k: cur.id, key: (l.find((x) => x.max <= 4 && !R.picsAt(r, x.key).length) || l[l.length - 1]).key };
   return PS.key;
 }
 const PST = { up: "⏫ 올리는 중", wait: "📱 이 기기에만 있어요", deny: "⚠ 구글에 저장하지 못했어요 (이 기기에만)" };
@@ -949,7 +1006,7 @@ async function addPics(files) {
   }
   PS.key = ""; drawPics(); UI.soft();
   if (n) toast(`🖼 그림 ${n}장을 넣었어요${local ? " · 이 기기에 자리가 부족해요. 올리기가 끝날 때까지 창을 닫지 마세요" : ""}`);
-  if (over) toast(`한 자리에 ${more.max}장까지 넣을 수 있어서 ${over}장은 뺐어요`, true);
+  if (over) toast(`한 자리에 ${sl.max}장까지 넣을 수 있어서 ${over}장은 뺐어요`, true);
 }
 const onWrite = () => document.body.dataset.view === "report" && !modalOpen() && !!$("pbox");
 document.addEventListener("paste", (e) => {
@@ -977,8 +1034,8 @@ async function savePics(rid, btn) {
     try {
       const r = S.reports.get(rid), { pics, miss } = await PX.loadAll(r); await loadPPT();
       const zip = new window.JSZip(), nums = chapNums(tocOf(r)); let i = 0;
-      allSlides(tocOf(r)).forEach((sl) => R.slotsOf(r, sl).forEach((x) => (pics[x.key] || []).forEach((p) => {
-        const nm = pptName(`${String(++i).padStart(2, "0")}_${chapLabel(sl.ch, nums)}_${sl.name}${x.max === 1 ? "_" + x.label.replace(/^\S+ /, "").replace(/ 자리$/, "") : ""}${p.cap ? "_" + p.cap : ""}`);
+      [R.COVER, ...allSlides(tocOf(r))].forEach((sl) => R.slotsOf(r, sl).forEach((x) => (pics[x.key] || []).forEach((p) => {
+        const nm = pptName(`${String(++i).padStart(2, "0")}_${chapLabel(sl.ch, nums)}${soloName(sl.ch, sl) ? "" : "_" + sl.name}${x.max <= 4 ? "_" + x.label.replace(/^\S+ /, "").replace(/ 자리$/, "") : ""}${p.cap ? "_" + p.cap : ""}`);
         zip.file(`${nm}.${/^data:image\/png/.test(p.data) ? "png" : "jpg"}`, p.data.split(",")[1], { base64: true }); })));
       if (!i) return toast("받을 수 있는 그림이 없어요", true);
       const a = document.createElement("a"); a.href = URL.createObjectURL(await zip.generateAsync({ type: "blob" })); a.download = `${pptName(`${regionLabel(r.region) || r.title}_${(r.ym || "").replace("-", "")}_그림`)}.zip`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
@@ -989,45 +1046,47 @@ async function savePics(rid, btn) {
 
 // ───────── ⬇ 내보내기 전 점검 ─────────
 const staleItem = (it) => { const c = it.kind === "card" ? S.cards.get(it.id) : null; return isStale(it.base || (c && c.type === "excel" ? c.baseDate : "")); };
-async function openExport(rid) {
+async function openExport(rid, form = "") {
   await flush(rid).catch(() => {});
   const r = S.reports.get(rid), metas = {}; R.picList(r).forEach(({ key, m }) => { (metas[key] = metas[key] || []).push(m); });
-  let plan; try { plan = planPPT(r, metas); } catch (e) { console.warn(e); plan = { slides: 0, more: {} }; }
-  const cs = R.checkReport(r, plan, staleItem), n = R.picList(r).length;
+  let plan; try { plan = planPPT(r, metas, form); } catch (e) { console.warn(e); plan = { slides: 0, more: {} }; }
+  const cs = R.checkReport(r, plan, staleItem, form), n = R.picList(r).length, empty = allSlides(tocOf(r)).filter((sl) => !willExport(r, sl)).length;
   openModal(`<div class="sheet-h">⬇ PPT로 내보내기<button class="x" data-close>✕</button></div>
     <div class="abox"><div class="lbl0">🔎 내보내기 전 점검 <span class="muted small">— 모두 ${plan.slides}장 · 그림 ${n}장${cs.length ? "" : " · 빠진 것이 없어요 👍"}</span></div>
       ${cs.map((x) => `<details class="ck ck-${x.level}"><summary>${x.level === "warn" ? "⚠" : "ⓘ"} ${esc(x.title)} <b>${x.list.length}</b>${x.why ? ` <span class="muted small">— ${esc(x.why)}</span>` : ""}</summary><div class="linkchips">${x.list.map((y) => `<button class="chip lnkc" data-ckgo="${esc(y.id)}">${esc(y.name)}</button>`).join("")}</div></details>`).join("")}
       ${cs.length ? `<div class="muted small">그대로 내보내도 괜찮아요. 이름을 누르면 그 장표로 가요.</div>` : ""}</div>
+    ${empty ? `<label class="chk"><input type="checkbox" id="ex-form" ${form ? "checked" : ""}> 안 쓴 장표 ${empty}개도 빈 양식으로 넣기 <span class="muted small">— PPT에서 이어서 쓸 때</span></label>` : ""}
     <div class="sheet-f"><span class="spacer"></span><button class="btn" data-close>닫기</button><button class="btn btn-gold-s" id="pic-go">⬇ PPT 만들기</button></div>`);
-  $("sheet").querySelectorAll("[data-ckgo]").forEach((b) => b.onclick = () => { S.rpSec = b.dataset.ckgo; closeModal(); UI.render(); });
-  $("pic-go").onclick = () => { closeModal(); exportPPT(rid); };
+  const ef = $("ex-form"); if (ef) ef.onchange = () => openExport(rid, ef.checked ? "fill" : "");
+  $("sheet").querySelectorAll("[data-ckgo]").forEach((b) => b.onclick = () => { closeModal(); openSec(b.dataset.ckgo); });
+  $("pic-go").onclick = () => { closeModal(); exportPPT(rid, form); };
 }
 const missText = (miss) => (miss ? ` · 그림 ${miss}장은 불러오지 못해 빠졌어요` : "");
 // 고른 장표만 (표지·목차 없이, 장 번호는 화면 그대로). 임보에 붙여 둔 그림도 들어감
-async function exportSome(rid, ids, btn) {
+// form: "fill" 안 쓴 장표는 빈 양식으로 · "only" 모두 빈 양식으로
+async function exportSome(rid, ids, btn, form = "fill") {
   await busy(btn, "만드는 중…", async () => {
     try {
       await flush(rid).catch(() => {});
-      const r = S.reports.get(rid), want = allSlides(tocOf(r)).filter((sl) => ids.has(sl.id)), out = want.filter((sl) => willExport(r, sl)), left = want.length - out.length;
-      if (!out.length) return toast(want.length > 1 ? "고른 장표에 아직 적은 내용이 없어요" : "이 장표에 아직 적은 내용이 없어요", true);
-      const { pics, miss } = await PX.loadAll(r, new Set(out.flatMap((sl) => R.slotsOf(r, sl).map((x) => x.key))));
+      const r = S.reports.get(rid), out = allSlides(tocOf(r)).filter((sl) => ids.has(sl.id)), only = form === "only", blank = only ? out.length : out.filter((sl) => !R.isWritten(r, sl)).length;
+      const { pics, miss } = only ? { pics: {}, miss: 0 } : await PX.loadAll(r, new Set(out.flatMap((sl) => R.slotsOf(r, sl).map((x) => x.key))));
       await loadPPT();
-      const P = new window.PptxGenJS(), { region, slides } = buildPPT(r, P, pics, new Set(out.map((sl) => sl.id)));
-      const what = out.length === 1 ? (soloName(out[0].ch, out[0]) ? out[0].ch.name : out[0].name) : `장표_${out.length}개`;
+      const P = new window.PptxGenJS(), { region, slides } = buildPPT(r, P, pics, ids, form);
+      const what = (out.length === 1 ? (soloName(out[0].ch, out[0]) ? out[0].ch.name : out[0].name) : `장표_${out.length}개`) + (blank === out.length ? "_양식" : "");
       const name = pptName(`${region || r.title}_${(r.ym || "").replace("-", "")}_${what}`);
       await savePPT(P, name);
-      toast(`⬇ ${name}.pptx 만들었어요 (${slides}장)${left ? ` · 내용이 없는 ${left}개는 뺐어요` : ""}${missText(miss)}`, !!miss);
+      toast(`⬇ ${name}.pptx 만들었어요 (${slides}장)${blank ? (blank === out.length ? " · 빈 양식이에요" : ` · 안 쓴 ${blank}개는 빈 양식으로 넣었어요`) : ""}${missText(miss)}`, !!miss);
     } catch (e) { console.warn(e); toast("PPT 만들기 실패: " + errText(e), true); }
   });
 }
 const pptName = (t) => t.replace(/[^\w가-힣 _.-]/g, "").replace(/\s+/g, "_");
-async function exportPPT(rid) {
+async function exportPPT(rid, form = "") {
   await busy($("rp-ppt"), "만드는 중…", async () => {
     try {
       await flush(rid).catch(() => {});
       const { pics, miss } = await PX.loadAll(S.reports.get(rid));
       await loadPPT();
-      const r = S.reports.get(rid), P = new window.PptxGenJS(), { region, slides } = buildPPT(r, P, pics);
+      const r = S.reports.get(rid), P = new window.PptxGenJS(), { region, slides } = buildPPT(r, P, pics, null, form);
       const name = pptName(`${region || r.title}_${(r.ym || "").replace("-", "")}`);
       await savePPT(P, name);
       const cs = R.conclSlide(r), concl = cs && !r.closed ? repSec(r, cs.id).text : "";
@@ -1102,7 +1161,7 @@ export function reportSearchHTML(terms) {
 export function bindReportLinks() {
   $("content").querySelectorAll("[data-rpgo]").forEach((el) => el.onclick = (e) => {
     e.stopPropagation(); const [rid, sl] = el.dataset.rpgo.split("|");
-    setActive(rid); if (sl) S.rpSec = sl; UI.clearSearch();
+    setActive(rid); UI.clearSearch(); if (sl) return openSec(sl);
     if (location.hash !== "#/report") location.hash = "#/report"; else UI.render();
   });
 }
