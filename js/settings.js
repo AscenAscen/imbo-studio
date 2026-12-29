@@ -214,7 +214,7 @@ export function bindSettings() {
   $("bk-json").onclick = () => ready() && busy($("bk-json"), "만드는 중…", async () => { try { await B.downloadJSON(pack()); toast("백업 파일을 내려받았어요"); } catch (e) { toast("실패: " + errText(e), true); } });
   $("bk-xlsx").onclick = () => busy($("bk-xlsx"), "만드는 중…", async () => {
     const rows = liveCards().sort(byRecent).map((c) => ({
-      종류: (TYPES[c.type] || TYPES.memo)[1], 제목: cardTitle(c), 내용: c.body || "",
+      종류: (TYPES[c.type] || TYPES.memo)[1], 제목: cardTitle(c), 내용: c.type === "scrap" ? [c.gist, c.body, [c.press, c.url].filter(Boolean).join(" ")].filter(Boolean).join("\n") : c.body || "",
       답변: (c.answers || []).map((a) => `[${a.who || ""}/${a.source || ""}] ${a.text || ""}`).join("\n"),
       상태: c.type === "question" ? (c.status === "done" ? "해결" : "미해결") : c.stage || "",
       강의: c.type === "lecture" ? whoOf(c) : (c.lecture || ""), 중요: c.star ? "⭐" : "",

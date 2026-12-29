@@ -12,7 +12,7 @@ export const LOCS = [
 export const LOC = Object.fromEntries(LOCS.map(([k, n, i]) => [k, { n, i }]));
 export const TYPES = {
   memo: ["⚡", "메모"], question: ["❓", "질문"], lecture: ["📖", "강의메모"],
-  thought: ["💭", "생각"], excel: ["📊", "엑셀"], hojae: ["🚀", "호재"]
+  thought: ["💭", "생각"], excel: ["📊", "엑셀"], hojae: ["🚀", "호재"], scrap: ["⭐", "스크랩"]
 };
 export const EDITABLE_TYPES = ["memo", "question", "lecture", "thought"];
 export const TRASH_DAYS = 30;

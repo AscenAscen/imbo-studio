@@ -16,6 +16,7 @@ import { gather, GATHER, barChart } from "./auto.js";
 import * as PX from "./pics.js";
 import { guideHTML, tableHTML, boxesHTML, bindForm, tbAt, keepOld, keepTyping, openHist, pastHTML, bindPast, pastOf, openFront } from "./repform.js";
 import { newsPool } from "./news.js";
+import { scraps, scrapOf, scrapYm, doScrap, gistInput, bindGist } from "./scrap.js";
 import { newsKws } from "./hojae.js";
 const localTime = (t) => { const d = new Date(t); return isNaN(d) ? String(t) : d.toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }); };   // 저장된 시각(세계 표준시) → 우리 시각
 
@@ -212,7 +213,7 @@ const autoKeys = (r, k) => GATHER.filter((g) => resolveSlide(r, g[2], true) === 
 const boxOn = (r, cur) => LS.get(BOX) !== "0" && !!cur && (!cur.blank || repSec(r, cur.id).items.length > 0);
 function boxTab(r, cur, items) {
   if (BX.rid !== r.id || BX.k !== cur.id) {      // 장표를 옮기면 맞는 메뉴를 새로 고름
-    const tab = items.length || r.closed ? "got" : AT_OF[cur.id] ? "atlas" : autoKeys(r, cur.id).length ? "auto" : NEWS_OF.has(cur.id) && newsFor(cur.id).length ? "news" : cardList(r, cur.id, true).fit ? "card" : pastOf(r, cur).length ? "past" : "card";
+    const tab = items.length || r.closed ? "got" : AT_OF[cur.id] ? "atlas" : autoKeys(r, cur.id).length ? "auto" : NEWS_OF.has(cur.id) && (scrapsFor(r, cur.id).length || newsFor(cur.id).length) ? "news" : cardList(r, cur.id, true).fit ? "card" : pastOf(r, cur).length ? "past" : "card";
     BX = { rid: r.id, k: cur.id, tab, all: false, q: "", allAuto: false }; AV = null;
   }
   return r.closed ? "got" : BX.tab;
@@ -226,10 +227,18 @@ function boxHTML(r, cur, items, shut) {
 // 뉴스: 시장상황은 모든 기사, 호재 장표는 호재에 걸린 기사
 const NEWS_OF = new Set(["market", "hojae_tr", "hojae_env"]);
 const newsFor = (k) => newsPool().filter((n) => (k === "market" ? true : (n.cards || []).some((id) => { const c = S.cards.get(id); return c && (KIND_LOC[c.kind] === "traffic") === (k === "hojae_tr"); })));
+// 스크랩: 시장상황은 전부(임보의 달을 먼저), 호재 장표는 호재 꼬리표가 붙은 것 중 이 지역이거나 지역이 없는 것
+const scrapsFor = (r, k) => scraps().filter((c) => (k === "market" ? true : (c.locs || []).includes("hojae") && (k === "hojae_tr") === (c.locs || []).includes("traffic") && (!r.region || !c.region || inRegion(c, r.region))));
 function newsBoxHTML(r, cur) {
-  const all = newsFor(cur.id), list = all.filter((n) => !BX.nk || newsKws(n).includes(BX.nk)).slice(0, 30), have = new Set(repSec(r, cur.id).items.map((x) => x.title));
-  return `${cur.id === "market" && S.newsKw.length ? `<select class="inp" id="nb-kw" aria-label="키워드">${["", ...S.newsKw].map((w) => `<option value="${esc(w)}" ${BX.nk === w ? "selected" : ""}>${w ? esc(w) : "모든 키워드"}</option>`).join("")}</select>` : ""}
-    ${list.length ? `<div class="list">${list.map((n) => `<div class="item rpi"><div class="main"><a class="ttl lnk" target="_blank" rel="noopener" href="${esc(/^https?:/i.test(n.link || "") ? n.link : "#")}">${esc(n.title)} ↗</a><div class="muted small">${esc(n.source || "")} · ${fmtDate(n.pub)}</div><div class="row">${have.has("📰 " + n.title) ? `<span class="chip okc">✓ 담음</span>` : `<button class="btn btn-small btn-gold-s" data-nbk="${esc(n.id)}">🧺 담기</button>`}</div></div></div>`).join("")}</div>`
+  const sc = scrapsFor(r, cur.id), all = newsFor(cur.id), on = BX.ns || (sc.length ? "scrap" : "new"), items = repSec(r, cur.id).items, ids = new Set(items.filter((x) => x.kind === "card").map((x) => x.id)), have = new Set(items.map((x) => x.title));
+  const tabs = `<div class="pills nomb"><button class="pill sm ${on === "scrap" ? "on" : ""}" data-nst="scrap">⭐ 스크랩 ${sc.length}</button><button class="pill sm ${on === "new" ? "on" : ""}" data-nst="new">📰 모인 기사 ${all.length}</button></div>`, lk = (u, t) => (/^https?:/i.test(u || "") ? `<a class="ttl lnk" target="_blank" rel="noopener" href="${esc(u)}">${esc(t)} ↗</a>` : `<div class="ttl">${esc(t)}</div>`);
+  if (on === "scrap") {
+    const ym = r.ym || "", mine = sc.filter((c) => scrapYm(c) === ym), rest = sc.filter((c) => scrapYm(c) !== ym).slice(0, 30), row = (c) => `<div class="item rpi"><div class="main">${lk(c.url, c.title)}<div class="muted small">${esc(c.press || "")} · ${fmtDate(c.pub || c.createdAt)}</div>${gistInput(c)}<div class="row">${ids.has(c.id) ? `<span class="chip okc">✓ 담음</span>` : `<button class="btn btn-small btn-gold-s" data-sbk="${c.id}">🧺 담기</button>`}<button class="btn btn-small" data-sop="${c.id}">열기</button></div></div></div>`;
+    return `${tabs}${sc.length ? `${mine.length ? `<b class="small">${+ym.slice(5)}월 스크랩 ${mine.length}</b><div class="list">${mine.map(row).join("")}</div>` : `<div class="muted small">${ym ? `${+ym.slice(5)}월에 스크랩한 기사는 없어요.` : ""}</div>`}${rest.length ? `<b class="small">다른 달 스크랩</b><div class="list">${rest.map(row).join("")}</div>` : ""}<div class="muted small">담으면 PPT에 핵심 한 줄과 출처가 들어가요. 안 적었으면 기사 제목이 들어가요.</div>` : `<div class="empty small-empty">이 장표에 맞는 스크랩이 없어요.<br><span class="muted">📰 모인 기사에서 ⭐을 누르면 여기에 모여요.</span></div>`}`;
+  }
+  const list = all.filter((n) => !BX.nk || newsKws(n).includes(BX.nk)).slice(0, 30);
+  return `${tabs}${cur.id === "market" && S.newsKw.length ? `<select class="inp" id="nb-kw" aria-label="키워드">${["", ...S.newsKw].map((w) => `<option value="${esc(w)}" ${BX.nk === w ? "selected" : ""}>${w ? esc(w) : "모든 키워드"}</option>`).join("")}</select>` : ""}
+    ${list.length ? `<div class="list">${list.map((n) => { const s1 = scrapOf(n); return `<div class="item rpi"><div class="main">${lk(n.link, n.title)}<div class="muted small">${esc(n.source || "")} · ${fmtDate(n.pub)}</div>${s1 ? gistInput(s1) : ""}<div class="row">${have.has("📰 " + n.title) || (s1 && ids.has(s1.id)) ? `<span class="chip okc">✓ 담음</span>` : `<button class="btn btn-small btn-gold-s" data-nbk="${esc(n.id)}">🧺 담기</button>`}${s1 ? `<span class="chip">⭐ 스크랩함</span>` : `<button class="btn btn-small" data-nsc="${esc(n.id)}">⭐ 스크랩</button>`}</div></div></div>`; }).join("")}</div>`
       : `<div class="empty small-empty">모인 기사가 없어요.<br><span class="muted">📰 뉴스 탭에서 키워드를 등록하면 여기에 나와요.</span></div>`}`;
 }
 // 자동 자료
@@ -276,7 +285,7 @@ function cardList(r, k, fresh = false) {
 const cardRows = (r, k) => {
   const { list, fit, all } = cardList(r, k), have = new Set(repSec(r, k).items.filter((x) => x.kind === "card").map((x) => x.id));
   return `${list.length ? `<div class="list">${list.slice(0, 40).map((c) => `<div class="item rpi"><div class="ic">${(TYPES[c.type] || TYPES.memo)[0]}</div><div class="main"><div class="ttl">${isWeak(c) ? `<span class="chip warnc">참고</span> ` : ""}${esc(cardTitle(c))}</div>
-      <div class="sn">${esc(String(c.type === "hojae" ? `${c.stage || ""}${c.planNow ? ` · 예정 ${c.planNow}` : ""}${c.body ? " · " + c.body : ""}` : (ytBody(c) && c.body !== cardTitle(c) ? ytBody(c) : ((c.answers || []).find((a) => a.text) || {}).text) || "").slice(0, 120))}</div>
+      <div class="sn">${esc(String(c.type === "scrap" ? c.gist || c.press : c.type === "hojae" ? `${c.stage || ""}${c.planNow ? ` · 예정 ${c.planNow}` : ""}${c.body ? " · " + c.body : ""}` : (ytBody(c) && c.body !== cardTitle(c) ? ytBody(c) : ((c.answers || []).find((a) => a.text) || {}).text) || "").slice(0, 120))}</div>
       <div class="row wrap">${have.has(c.id) ? `<span class="chip okc">✓ 담음</span>` : `<button class="btn btn-small btn-gold-s" data-ct="${c.id}">🧺 담기</button>`}<button class="btn btn-small" data-copen="${c.id}">열기</button><span class="muted small">${esc(fmtDate(c.updatedAt || c.createdAt || 0))}</span></div></div></div>`).join("")}</div>${list.length > 40 ? `<div class="muted small">앞의 40개만 보여요. 찾기를 써 보세요.</div>` : ""}`
     : `<div class="empty small-empty">${BX.q.trim() ? "찾는 카드가 없어요." : "이 장표에 맞는 카드가 없어요."}${!BX.all && !BX.q.trim() && all > fit ? `<br><span class="muted">“이 지역 전체”를 누르면 ${all}개를 볼 수 있어요.</span>` : ""}</div>`}`;
 };
@@ -315,7 +324,13 @@ function bindBox(rid, cur) {
   if (BX.tab === "auto") drawAuto(rid, cur).catch((e) => { console.warn(e); const el = $("bx-body"); if (el) el.innerHTML = `<div class="empty small-empty">자료를 모으지 못했어요: ${esc(errText(e))}</div>`; });
   if (BX.tab === "atlas") { if (!AV) { const t = AT_OF[k] || "trk"; AV = { tab: t, here: t !== "yard", sel: null, picked: null }; } boxOff = mountAtlas($("bx"), rid, AV, k); }
   const nk = $("nb-kw"); if (nk) nk.onchange = () => { BX.nk = nk.value; nk.blur(); UI.render(); };
-  $("bx").querySelectorAll("[data-nbk]").forEach((b) => b.onclick = () => { const n = S.news.get(b.dataset.nbk); if (n) take(rid, k, { kind: "snap", title: `📰 ${n.title}`, text: n.title, src: `${n.source || "뉴스"} ${new Date(n.pub).toLocaleDateString("ko-KR")}` }); });
+  $("bx").querySelectorAll("[data-nbk]").forEach((b) => b.onclick = () => { const n = S.news.get(b.dataset.nbk), s1 = n && scrapOf(n); if (s1) return take(rid, k, { kind: "card", id: s1.id, title: s1.title }); if (n) take(rid, k, { kind: "snap", title: `📰 ${n.title}`, text: n.title, src: `${n.source || "뉴스"} ${new Date(n.pub).toLocaleDateString("ko-KR")}` }); });
+  if (BX.tab === "news") {
+    const bx = $("bx"), on = (q, f) => bx.querySelectorAll(q).forEach((b) => b.onclick = () => f(b)); bindGist(bx);
+    on("[data-nst]", (b) => { BX.ns = b.dataset.nst; UI.render(); }); on("[data-sop]", (b) => openCard(S.cards.get(b.dataset.sop)));
+    on("[data-sbk]", (b) => { const c = S.cards.get(b.dataset.sbk); if (c) take(rid, k, { kind: "card", id: c.id, title: c.title }); });
+    on("[data-nsc]", (b) => busy(b, "", async () => { const n = S.news.get(b.dataset.nsc); if (!n) return; if (!BX.ns) BX.ns = "new"; if (await doScrap(n)) setTimeout(() => UI.soft(), 120); }));
+  }
   if (BX.tab === "card") {
     const rows = () => { const el = $("bx-cards"); el.innerHTML = cardRows(S.reports.get(rid), k); act(); };
     const act = () => {

@@ -24,7 +24,7 @@ export function regionSelect(sel, value, withAllOption) {
 export function searchText(c) {
   return [
     (c.answers || []).map((a) => `${a.who || ""} ${a.source || ""} ${a.text || ""}`).join(" "),
-    c.lecture || "", c.course || "", c.teacher || "", c.round ? `${c.round}강` : "",
+    c.gist || "", c.press || "", (c.kws || []).join(" "), c.lecture || "", c.course || "", c.teacher || "", c.round ? `${c.round}강` : "",
     (c.history || []).map((h) => h.body).join(" "),
     (c.locs || []).map((k) => LOC[k]?.n).join(" "), regionLabel(c.region),
     c.type === "hojae" ? [c.stage, c.apts, c.newsKw, c.planNow, HKINDS[c.kind]?.[1], (c.regions || []).map(regionLabel).join(" "), (c.sources || []).map((x) => x.title).join(" ")].join(" ") : ""
@@ -38,7 +38,7 @@ export const isOpenQ = (c) => c.type === "question" && c.status !== "done";
 // 강의노트에서 나온 질문: 이어 둔 것 · 같은 영상에서 적은 것 · 관련 강의 이름이 같은 것
 export const questionsOf = (c) => liveCards().filter((q) => q.type === "question" && (q.lec ? q.lec === c.id : (c.yt && q.yt === c.yt) || (q.lecture && [cardTitle(c), c.title].includes(q.lecture.trim())))).sort(byRecent);
 const lecs = () => liveCards().filter((c) => c.type === "lecture").sort(byRecent);
-export const isUntagged = (c) => !(c.locs || []).length && !c.region && !(c.free || []).length;
+export const isUntagged = (c) => !(c.locs || []).length && !c.region && !(c.free || []).length && c.type !== "scrap";
 // 고른 지역에 걸리는 카드인지 (시 전체·옛 구로 적힌 것도 포함)
 export function inRegion(c, code = S.region) {
   const kin = kinCodes(code);
@@ -95,7 +95,7 @@ export function listHTML(cards, terms, emptyMsg) {
     const t = TYPES[c.type] || TYPES.memo;
     const title = terms ? highlight(cardTitle(c), terms) : esc(cardTitle(c));
     const firstAns = (c.answers || []).find((a) => a.text);
-    const base = ytBody(c) || (firstAns ? `💬 ${firstAns.text}` : "") || (c.type === "excel" ? `${c.fileName || ""} · 시트 ${(c.sheets || []).length}개` : "");
+    const base = (c.type === "scrap" ? [c.gist, c.body].filter(Boolean).join(" · ") || c.press : ytBody(c)) || (firstAns ? `💬 ${firstAns.text}` : "") || (c.type === "excel" ? `${c.fileName || ""} · 시트 ${(c.sheets || []).length}개` : "");
     const sn = terms ? snippet(base + " " + searchText(c), terms) : esc(String(base).slice(0, 120));
     return `<div class="item" data-id="${c.id}">
       <div class="ic" title="${t[1]}">${t[0]}</div>
@@ -135,6 +135,7 @@ export function openCard(card, preset = {}, draft = null) {
   if (card && card.type === "excel") { location.hash = "#/excel/" + card.id; return; }
   if ((card && card.type === "hojae") || (!card && preset.type === "hojae")) return UI.openHojae(card, preset);
   if (!isOwner()) { if (card) openRead(card); return; }
+  if ((card && card.type === "scrap") || (!card && preset.type === "scrap")) return UI.openScrap(card, preset);
   const c = card ? clone(card) : {
     type: "memo", title: "", body: "", locs: [], region: "", free: [], private: false,
     answers: [], status: "open", star: false, lecture: "", course: "", teacher: "", round: "",
@@ -367,6 +368,7 @@ function openRead(card) {
   openModal(`<div class="sheet-h">${t[0]} ${t[1]}<button class="x" data-close>✕</button></div>
     <h3>${card.star ? "⭐ " : ""}${esc(cardTitle(card))}</h3>
     ${card.type === "lecture" && card.teacher ? `<p class="muted">강사: ${esc(card.teacher)}</p>` : ""}
+    ${card.type === "scrap" ? `<p><b>${esc(card.gist || "")}</b></p><p class="muted">${esc(card.press || "")}${/^https?:/i.test(card.url || "") ? ` · <a class="lnk" target="_blank" rel="noopener" href="${esc(card.url)}">기사 보기 ↗</a>` : ""}</p>` : ""}
     ${card.body ? `<div class="readbody">${esc(card.body).replace(/\n/g, "<br>")}</div>` : ""}
     ${card.type === "question" ? `<p>${card.status === "done" ? "✅ 해결" : "❓ 미해결"}${card.lecture ? ` · 관련 강의: ${esc(card.lecture)}` : ""}</p>
       ${answers.map((a) => `<div class="ans read"><div class="muted">💬 ${esc(a.who || "답변")} · ${esc(a.source || "")}</div>${esc(a.text).replace(/\n/g, "<br>")}</div>`).join("")}` : ""}

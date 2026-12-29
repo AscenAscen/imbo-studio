@@ -704,3 +704,10 @@ body[data-view="yt"] main { max-width: 1280px; } body[data-view="news"] main { m
 .td-m { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; } .td-m .small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .td-r .ar { color: var(--muted); } .td-0 { margin-top: 10px; }
 .hlinks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 6px; }
 @media (max-width: 700px) { .td-l { grid-template-columns: minmax(0, 1fr); } #rp-fin { flex: 1; justify-content: center; } }
+
+/* ---------- 20단계: 스크랩 (2026.12) ---------- */
+.gist { width: 100%; margin-top: 7px; padding: 6px 10px; font-size: 13.5px; } .gist:not(:placeholder-shown) { border-color: var(--gold-dim); color: var(--gold); font-weight: 600; }
+.scl .scm { margin: 14px 0 2px; } .scl .scm:first-child { margin-top: 0; } .item.scr { align-items: center; } .item.scr .main { min-width: 0; } .item.scr .ttl a { word-break: keep-all; } .item.scr .meta { align-items: center; margin-top: 3px; } .item.scr .sn { margin-top: 6px; }
+@media (min-width: 701px) { .item.scr .side.col { flex-direction: row; flex: none; } }
+@media (max-width: 700px) { .item.scr { flex-wrap: wrap; } .item.scr .side.col { flex-direction: row; flex-basis: 100%; } }
+.slink { align-items: center; } .slink .inp { flex: 1; min-width: 0; } .slink .btn { flex: none; }

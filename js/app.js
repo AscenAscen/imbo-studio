@@ -10,6 +10,7 @@ import { regionSelect, listHTML, searchText, whoOf, isOpenQ, isUntagged, regionO
 import { viewHojae, bindHojae, openHojae, isDue, leaveMap, mapDirty } from "./hojae.js";
 import { viewQA, bindQA, lastQA } from "./qa.js";
 import { viewNews, bindNews, openNewsOf, newsPool } from "./news.js";
+import { openScrap, takeShared, scraps, noGist, openNoGist } from "./scrap.js";
 import { startYt, viewYt, bindYt, newVideoList, openVideo } from "./yt.js";
 import { viewExcel, bindExcel, excelSearchHTML, bindExcelSearch, openUpload } from "./excelui.js";
 import { activeRep, progressOf, soloName, mergeRemote, flushAll, trashedReps, defaultSec } from "./report.js";
@@ -120,7 +121,7 @@ function start() {
     listen(F.collection(db, "imbo_reports"), "reports", (ch) => { if (ch.type === "removed") S.reports.delete(ch.doc.id); else mergeRemote(ch.doc.id, ch.doc.data()); },
       (err) => { S.loaded.reports = "err"; toast("임보를 불러오지 못했어요: " + errText(err), true); });
     listen(F.query(F.collection(db, "imbo_news"), F.orderBy("pub", "desc"), F.limit(500)), "news", (ch) => { if (ch.type === "removed") S.news.delete(ch.doc.id); else S.news.set(ch.doc.id, { id: ch.doc.id, ...ch.doc.data() }); }, () => {});
-    startYt();
+    startYt(); takeShared();
     F.onSnapshot(accessRef(), META, (s) => {
       if (!s.exists()) { if (!s.metadata.fromCache) F.setDoc(accessRef(), { viewers: [], createdAt: Date.now() }).catch(() => {}); return; }
       const v = s.data().viewers || []; if (JSON.stringify(v) !== JSON.stringify(S.viewers)) { S.viewers = v; UI.soft(); }
@@ -159,7 +160,7 @@ $("inc-all").onchange = (e) => { S.incAll = e.target.checked; LS.set("imbo.incAl
 
 // ───────── 화면 그리기 ─────────
 UI.route = () => { const h = (location.hash || "#/home").slice(2).split("/"); return { v: h[0] || "home", p: h[1] || "" }; };
-Object.assign(UI, { openCard, openHojae, openBasket, openVideo, clearSearch });
+Object.assign(UI, { openScrap, openCard, openHojae, openBasket, openVideo, clearSearch });
 let lastKey = "", mapOn = false;
 UI.render = () => {
   softDone();
@@ -170,7 +171,7 @@ UI.render = () => {
   if (mapOn && !same) leaveMap();                       // 그리던 지도 그림이 있으면 먼저 물어봄
   mapOn = key === "loc/hojae" && S.hv.view === "map";
   document.querySelectorAll("#tabs a").forEach((a) => {
-    const on = a.dataset.v === (searching ? "?" : v === "grades" ? "report" : v === "type" && p !== "thought" ? "qa" : ["report", "loc"].includes(v) ? v : key);
+    const on = a.dataset.v === (searching ? "?" : v === "grades" ? "report" : v === "type" && p !== "thought" ? "qa" : ["report", "loc", "news"].includes(v) ? v : key);
     if (on && !a.classList.contains("on")) setTimeout(() => a.scrollIntoView({ block: "nearest", inline: "center" }), 0);
     a.classList.toggle("on", on);
   });
@@ -193,7 +194,7 @@ UI.render = () => {
   if (searching) html = viewSearch();
   else if (v === "loc" && p === "hojae") html = viewHojae();
   else if (v === "loc" && LOC[p]) html = viewLoc(p);
-  else if (v === "news" && isOwner()) html = viewNews();
+  else if (v === "news" && isOwner()) html = viewNews(p);
   else if (v === "yt" && isOwner()) html = viewYt();
   else if (v === "type") html = p === "thought" ? viewThoughts() : viewQA(p === "lecture" ? "lecture" : "question");
   else if (v === "untagged") html = viewUntagged();
@@ -219,6 +220,7 @@ function todayHTML() {
   add(q.length, "❓", "미해결 질문", "#/type/question", q.slice(0, 2).map(cardTitle), 'data-qopen="open"');
   add(h.length, "🔔", "확인할 호재", "#/loc/hojae", h.slice(0, 2).map(cardTitle), 'data-hdue="1"');
   add(n.length, "📰", "새 기사", "#/news", n.slice(0, 2).map((x) => x.title));
+  const g = noGist(); add(g.length, "✍", "한 줄 안 적은 스크랩", "#/news/scrap", g.slice(0, 2).map(cardTitle), "data-nogist");
   add(v.length, "▶", "새 영상", "#/yt", v.slice(0, 1).map((x) => x.t));
   let rep = "";
   if (r && Array.isArray(r.toc) && r.toc.length) {
@@ -245,7 +247,7 @@ function viewHome() {
       <button class="btn btn-gold-s" id="home-quick-save">저장</button></div>
       <div class="qtags" id="home-tags"></div>
     </div>` : ""}
-    ${isOwner() ? `<div class="hlinks"><span class="muted small">모아 둔 것</span><a class="pill sm" href="#/type/lecture">📖 강의노트 ${cnt((c) => c.type === "lecture")}</a><a class="pill sm" href="#/type/thought">💭 생각 ${cnt((c) => c.type === "thought")}</a>${cnt(isUntagged) ? `<a class="pill sm" href="#/untagged">🏷 꼬리표 없는 카드 ${cnt(isUntagged)}</a>` : ""}${trash ? `<a class="pill sm" href="#/trash">🗑 휴지통 ${trash}</a>` : ""}</div>` : ""}
+    ${isOwner() ? `<div class="hlinks"><span class="muted small">모아 둔 것</span><a class="pill sm" href="#/type/lecture">📖 강의노트 ${cnt((c) => c.type === "lecture")}</a><a class="pill sm" href="#/type/thought">💭 생각 ${cnt((c) => c.type === "thought")}</a><a class="pill sm" href="#/news/scrap">⭐ 스크랩 ${scraps().length}</a>${cnt(isUntagged) ? `<a class="pill sm" href="#/untagged">🏷 꼬리표 없는 카드 ${cnt(isUntagged)}</a>` : ""}${trash ? `<a class="pill sm" href="#/trash">🗑 휴지통 ${trash}</a>` : ""}</div>` : ""}
     <h3 class="h">최근 카드 <span class="muted">${live.length}개</span></h3>
     ${waiting() || listHTML(recent, null, isOwner() ? "아직 카드가 없어요. 위 칸에 첫 메모를 적어 보세요." : "아직 공개된 카드가 없어요.")}`;
 }
@@ -286,7 +288,7 @@ function viewSearch() {
     .map((c) => ({ c, s: matchCard(c, terms, searchText(c)) }))
     .filter((x) => x.s != null && (!T || x.c.type === T))
     .sort((a, b) => b.s - a.s || byRecent(a.c, b.c));
-  const order = ["question", "lecture", "thought", "memo", "excel", "hojae"];
+  const order = ["question", "lecture", "thought", "memo", "scrap", "excel", "hojae"];
   const rep = isOwner() && (!T || T === "report") ? reportSearchHTML(terms) : { n: 0, html: "" };
   const crit = !T || T === "crit" ? LOCS.filter(([k]) => S.criteria[k] && matchCard({ title: "", body: S.criteria[k] }, terms, "") != null) : [];
   const typeChips = [["", "전체"], ...order.map((t) => [t, TYPES[t].join(" ")]), ...(isOwner() ? [["report", "📝 임보"]] : []), ["crit", "📌 판단 기준"]]
@@ -339,8 +341,9 @@ function bindContent(v, p, searching) {
   if (c.querySelector(".today")) c.querySelectorAll("[data-due]").forEach((b) => b.onclick = () => openRepInfo(activeRep().id));
   if ($("home-quick")) bindHomeQuick();                  // 모르는 주소로 들어와 홈이 보일 때도
   if (v === "loc") { bindHojae(); bindAuto(); }
+  c.querySelectorAll("[data-nogist]").forEach((a) => a.onclick = openNoGist);
   c.querySelectorAll("[data-nhojae]").forEach((a) => a.onclick = () => openNewsOf("#hojae"));
-  if (v === "news" && isOwner()) bindNews();
+  if (v === "news" && isOwner()) bindNews(p, cardClicks);
   if (v === "yt" && isOwner()) bindYt();
   if (v === "excel") bindExcel();
   if (v === "report") bindReport();

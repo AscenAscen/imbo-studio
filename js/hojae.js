@@ -463,7 +463,7 @@ export function openHojae(card, preset = {}, draft = null) {
 // ───────── 📰 뉴스 ─────────
 export const newsRef = (id) => F.doc(db, "imbo_news", id);
 const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? u : "#");
-export function newsItemHTML(n, tab = false) {
+export function newsItemHTML(n, tab = false, sc = null) {      // tab: 뉴스 탭, sc: 이미 스크랩한 카드
   const cards = (n.cards || []).map((id) => S.cards.get(id)).filter(Boolean);
   return `<div class="item news ${esc(n.status)}" data-nid="${esc(n.id)}">
     <div class="ic">${n.status === "new" ? "🆕" : n.status === "used" ? "🔗" : "📰"}</div>
@@ -471,9 +471,10 @@ export function newsItemHTML(n, tab = false) {
       <a class="ttl lnk" target="_blank" rel="noopener" href="${esc(safeUrl(n.link))}" data-read="${esc(n.id)}">${esc(n.title)} ↗</a>
       <div class="meta muted small">${esc(n.source || "")}${n.more ? ` <span class="chip" title="${esc((n.moreSrc || []).join(", "))}">같은 소식 ${n.more}곳 더</span>` : ""} · ${new Date(n.pub).toLocaleDateString("ko-KR")} · ${esc(newsKws(n).filter(Boolean).slice(0, 3).join(", "))}
         ${cards.map((c) => `<span class="chip">🚀 ${esc(c.title)}</span>`).join("")}</div>
+      ${sc && sc.html ? sc.html : ""}
     </div>
     <div class="side col">
-      ${tab ? `<button class="btn btn-small" data-nb="${esc(n.id)}" title="임보 장표에 담기">🧺 임보에</button><button class="btn btn-small" data-nm="${esc(n.id)}" title="내 생각을 메모 카드로">📝 메모</button>` : ""}
+      ${tab ? `<button class="btn btn-small" data-nb="${esc(n.id)}" title="임보 장표에 담기">🧺 임보에</button><button class="btn btn-small ${sc ? "on" : ""}" data-ns="${esc(n.id)}" title="${sc ? "스크랩을 열어요" : "나중에 다시 보게 남겨 둬요"}">${sc ? "⭐ 스크랩함" : "⭐ 스크랩"}</button>` : ""}
       ${n.status === "used" ? `<span class="ok small">출처로 씀</span>` : !tab || cards.length ? `<button class="btn btn-small" data-use="${esc(n.id)}">${tab ? "🚀 출처로" : "출처로 추가"}</button>` : ""}
       ${n.status !== "used" ? `<button class="btn btn-small" data-hide="${esc(n.id)}" title="이 기사를 목록에서 숨겨요">${tab ? "✕ 숨김" : "관련 없음"}</button>` : ""}
     </div></div>`;
