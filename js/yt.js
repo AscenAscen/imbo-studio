@@ -73,6 +73,7 @@ const isShort = (v) => v.d > 0 && v.d <= SHORT && !v.live;
 const nameOf = (id) => (Y.chs.find((c) => c.id === id) || {}).t || "";
 const pool = () => { const ids = new Set(Y.chs.map((c) => c.id)); return Y.v.filter((v) => ids.has(v.ch) && !(Y.short && isShort(v))); };
 const isNew = (v) => !Y.seen.has(v.id) && Date.now() - v.p < FRESH;
+export const newVideoList = () => (Y.key ? pool().filter(isNew) : []);
 export const newVideos = () => (Y.key ? pool().filter(isNew).length : 0);
 const inSt = { new: isNew, all: () => true, seen: (v) => Y.seen.has(v.id) };
 function picked() {

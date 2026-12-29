@@ -24,11 +24,11 @@ const inKw = (n, kw) => !kw || (kw === "#hojae" ? (n.cards || []).some((id) => S
 const words = (q) => q.toLowerCase().split(/\s+/).filter(Boolean);
 const inQ = (n, q) => { const t = `${n.title} ${n.source || ""}`.toLowerCase(); return words(q).every((w) => t.includes(w)); };
 const inSt = (n, st) => (st === "new" ? n.status === "new" : st === "used" ? n.status === "used" : true);
-const pool = () => [...S.news.values()].filter((n) => n.status !== "hidden" && newsOK(n)).sort((a, b) => b.pub - a.pub);
-const picked = () => pool().filter((n) => inKw(n, V.kw) && inSt(n, V.q.trim() ? "all" : V.st) && inQ(n, V.q));
+export const newsPool = () => [...S.news.values()].filter((n) => n.status !== "hidden" && newsOK(n)).sort((a, b) => b.pub - a.pub);
+const picked = () => newsPool().filter((n) => inKw(n, V.kw) && inSt(n, V.q.trim() ? "all" : V.st) && inQ(n, V.q));
 
 function listPart() {
-  const q = V.q.trim(), all = pool().filter((n) => inKw(n, V.kw)), list = picked(), cnt = (st) => all.filter((n) => inSt(n, st)).length;
+  const q = V.q.trim(), all = newsPool().filter((n) => inKw(n, V.kw)), list = picked(), cnt = (st) => all.filter((n) => inSt(n, st)).length;
   const what = q || (V.kw && V.kw !== "#hojae" ? V.kw : ""), known = S.newsKw.includes(q);
   return `<div data-part="nlist">
     <div class="pills nst">${q ? `<span class="muted">“${esc(q)}” ${list.length}건 (모아 둔 기사 안에서)</span>` : [["new", `🆕 새 기사 ${cnt("new")}`], ["all", `전체 ${all.length}`], ["used", "🔗 출처로 쓴 기사"]].map(([k, n]) => `<button class="pill sm ${V.st === k ? "on" : ""}" data-nf="${k}">${n}</button>`).join("")}
@@ -51,7 +51,7 @@ function manHTML() {
     <div class="row"><input id="ex-in" class="inp" maxlength="40" placeholder="예: 모델하우스" enterkeyhint="done"><button class="btn" id="ex-add">＋ 제외</button></div></div>`;
 }
 export function viewNews() {
-  const st = S.newsStatus, all = pool(), fresh = (kw) => all.filter((n) => n.status === "new" && inKw(n, kw)).length;
+  const st = S.newsStatus, all = newsPool(), fresh = (kw) => all.filter((n) => n.status === "new" && inKw(n, kw)).length;
   const old = st && st.lastRun && Date.now() - st.lastRun > 36 * 3600000, man = S.setOk.news && (V.man || !S.newsKw.length);
   const pill = (k, nm) => { const n = fresh(k); return `<button class="pill ${V.kw === k ? "on" : ""}" data-nk="${esc(k)}">${nm}${n ? ` <b>${n}</b>` : ""}</button>`; };
   return `<div class="head"><h2>📰 부동산 뉴스</h2><div class="btns"><button class="btn btn-small ${man ? "on" : ""}" id="n-man" aria-expanded="${!!man}">🔖 키워드 관리</button></div></div>

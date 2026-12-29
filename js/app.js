@@ -7,13 +7,13 @@ import { $, S, UI, LS, LOCS, LOC, TYPES, isOwner, allCards, liveCards, byRecent,
   drawContent, drawPart, softDone, setKeep, toast, errText, askClose, modalOpen, modalDirty, hasUnsaved, netChip } from "./core.js";
 import { autoHTML, bindAuto } from "./auto.js";
 import { regionSelect, listHTML, searchText, whoOf, isOpenQ, isUntagged, regionOK, openCard, openQuick, bindHomeQuick, HOME_KEEP, critPanel, editCriteria } from "./cards.js";
-import { viewHojae, bindHojae, openHojae, isDue, newNewsAll, leaveMap, mapDirty } from "./hojae.js";
+import { viewHojae, bindHojae, openHojae, isDue, leaveMap, mapDirty } from "./hojae.js";
 import { viewQA, bindQA, lastQA } from "./qa.js";
-import { viewNews, bindNews, openNewsOf } from "./news.js";
-import { startYt, viewYt, bindYt, newVideos, openVideo } from "./yt.js";
+import { viewNews, bindNews, openNewsOf, newsPool } from "./news.js";
+import { startYt, viewYt, bindYt, newVideoList, openVideo } from "./yt.js";
 import { viewExcel, bindExcel, excelSearchHTML, bindExcelSearch, openUpload } from "./excelui.js";
-import { mergeRemote, flushAll, trashedReps, defaultSec } from "./report.js";
-import { viewReport, bindReport, openBasket, viewGrades, bindGrades, reportSearchHTML, bindReportLinks } from "./reportui.js";
+import { activeRep, progressOf, soloName, mergeRemote, flushAll, trashedReps, defaultSec } from "./report.js";
+import { openSec, nextSec, dueChip, openRepInfo, viewReport, bindReport, openBasket, viewGrades, bindGrades, reportSearchHTML, bindReportLinks } from "./reportui.js";
 import { accessRef, maintenance, renderBanner, viewTrash, bindTrash, viewSettings, bindSettings } from "./settings.js";
 
 const VIEWS = ["view-loading", "view-login", "view-denied", "view-app"];
@@ -211,29 +211,42 @@ UI.render = () => {
 
 // 홈
 const waiting = () => (S.loaded.cards ? "" : `<div class="empty">카드를 불러오는 중…</div>`);
+// 📌 오늘 할 일: 임보 이어서 쓰기 + 아직 처리하지 않은 것만
+function todayHTML() {
+  const r = activeRep(), live = liveCards(), rows = [], cut = (t) => esc(t.length > 46 ? t.slice(0, 46) + "…" : t);
+  const add = (n, ic, nm, href, l, attr = "") => { if (n) rows.push(`<a class="td-r" href="${href}" ${attr}><span class="td-i">${ic}</span><span class="td-m"><b>${nm} ${n}</b>${l.length ? `<span class="muted small">${l.map(cut).join(" · ")}</span>` : ""}</span><span class="ar">›</span></a>`); };
+  const q = live.filter(isOpenQ).sort(byRecent), h = live.filter(isDue), n = newsPool().filter((x) => x.status === "new"), v = newVideoList();
+  add(q.length, "❓", "미해결 질문", "#/type/question", q.slice(0, 2).map(cardTitle), 'data-qopen="open"');
+  add(h.length, "🔔", "확인할 호재", "#/loc/hojae", h.slice(0, 2).map(cardTitle), 'data-hdue="1"');
+  add(n.length, "📰", "새 기사", "#/news", n.slice(0, 2).map((x) => x.title));
+  add(v.length, "▶", "새 영상", "#/yt", v.slice(0, 1).map((x) => x.t));
+  let rep = "";
+  if (r && Array.isArray(r.toc) && r.toc.length) {
+    const pg = progressOf(r), pct = pg.n ? Math.round((pg.all.done / pg.n) * 100) : 0, sl = nextSec(r), all = pg.all.done === pg.n;
+    rep = `<div class="td-rep"><div class="row wrap"><b>📝 ${esc(r.title)}</b><span class="muted small">${esc(regionLabel(r.region) || "")}</span><span class="spacer"></span>${r.closed ? `<span class="chip">🔒 마감함</span>` : dueChip(r)}</div>
+      <div class="td-bar"><i style="width:${pct}%"></i></div><div class="row wrap"><span class="small">완료 <b>${pg.all.done}/${pg.n}</b></span><span class="spacer"></span><a class="btn btn-small" href="#/report">진도표</a>${r.closed || all ? "" : `<button class="btn btn-gold-s" id="td-go" data-k="${esc(sl.id)}">▶ 이어서 쓰기: ${esc(soloName(sl.ch, sl) ? sl.ch.name : sl.name)}</button>`}</div></div>`;
+  } else rep = S.loaded.reports ? `<div class="td-rep"><div class="row wrap"><b>📝 아직 임보가 없어요</b><span class="spacer"></span><a class="btn btn-gold-s" href="#/report">첫 임보 만들기</a></div></div>` : `<div class="td-rep muted">임보를 불러오는 중…</div>`;
+  return `<section class="today"><h2>📌 오늘 할 일</h2>${rep}${rows.length ? `<div class="td-l">${rows.join("")}</div>` : S.loaded.cards ? `<div class="muted small td-0">밀린 질문·호재·기사·영상이 없어요 👍</div>` : ""}</section>`;
+}
 function viewHome() {
   const live = liveCards();
   const cnt = (f) => live.filter(f).length;
   const recent = [...live].sort(byRecent).slice(0, 15);
   const trash = allCards().filter((c) => c.deleted).length + trashedReps().length;
   return `
-    <div class="tiles">
-      <div class="tile"><b>${live.length}</b><span>전체 카드</span></div>
+    ${isOwner() ? todayHTML() : ""}
+    ${isOwner() ? "" : `<div class="tiles"><div class="tile"><b>${live.length}</b><span>전체 카드</span></div>
       <a class="tile" href="#/type/question" data-qopen="open"><b>${cnt(isOpenQ)}</b><span>❓ 미해결 질문</span></a>
       <a class="tile" href="#/type/lecture"><b>${cnt((c) => c.type === "lecture")}</b><span>📖 강의노트</span></a>
-      <a class="tile" href="#/type/thought"><b>${cnt((c) => c.type === "thought")}</b><span>💭 생각</span></a>
-      <a class="tile" href="#/untagged"><b>${cnt(isUntagged)}</b><span>🏷 꼬리표 없는 카드</span></a>
-      <a class="tile" href="#/loc/hojae" data-hdue="1"><b>${cnt(isDue)}</b><span>🔔 확인할 호재</span></a>
-      ${isOwner() ? `<a class="tile" href="#/news"><b>${newNewsAll()}</b><span>📰 새 기사</span></a><a class="tile" href="#/yt"><b>${newVideos()}</b><span>▶ 새 영상</span></a>` : ""}
-      ${isOwner() ? `<a class="tile" href="#/trash"><b>${trash}</b><span>🗑 휴지통</span></a>` : ""}
-    </div>
+      <a class="tile" href="#/type/thought"><b>${cnt((c) => c.type === "thought")}</b><span>💭 생각</span></a></div>`}
     ${isOwner() ? `
     <div class="panel">
       <div class="quick"><textarea id="home-quick" data-keep="${HOME_KEEP}" rows="2" placeholder="⚡ 떠오른 걸 바로 적어 두세요. 꼬리표는 나중에 붙여도 돼요. (Ctrl+Enter 저장)"></textarea>
       <button class="btn btn-gold-s" id="home-quick-save">저장</button></div>
       <div class="qtags" id="home-tags"></div>
     </div>` : ""}
-    <h3 class="h">최근 카드</h3>
+    ${isOwner() ? `<div class="hlinks"><span class="muted small">모아 둔 것</span><a class="pill sm" href="#/type/lecture">📖 강의노트 ${cnt((c) => c.type === "lecture")}</a><a class="pill sm" href="#/type/thought">💭 생각 ${cnt((c) => c.type === "thought")}</a>${cnt(isUntagged) ? `<a class="pill sm" href="#/untagged">🏷 꼬리표 없는 카드 ${cnt(isUntagged)}</a>` : ""}${trash ? `<a class="pill sm" href="#/trash">🗑 휴지통 ${trash}</a>` : ""}</div>` : ""}
+    <h3 class="h">최근 카드 <span class="muted">${live.length}개</span></h3>
     ${waiting() || listHTML(recent, null, isOwner() ? "아직 카드가 없어요. 위 칸에 첫 메모를 적어 보세요." : "아직 공개된 카드가 없어요.")}`;
 }
 
@@ -322,6 +335,8 @@ function bindContent(v, p, searching) {
   }
   c.querySelectorAll("[data-hdue]").forEach((a) => a.onclick = () => { S.hv.due = true; S.hv.view = "board"; });
   c.querySelectorAll("[data-qopen]").forEach((a) => a.onclick = () => { S.qf = { ...S.qf, status: a.dataset.qopen, loc: "", text: "" }; });
+  const tg = $("td-go"); if (tg) tg.onclick = () => openSec(tg.dataset.k);
+  if (c.querySelector(".today")) c.querySelectorAll("[data-due]").forEach((b) => b.onclick = () => openRepInfo(activeRep().id));
   if ($("home-quick")) bindHomeQuick();                  // 모르는 주소로 들어와 홈이 보일 때도
   if (v === "loc") { bindHojae(); bindAuto(); }
   c.querySelectorAll("[data-nhojae]").forEach((a) => a.onclick = () => openNewsOf("#hojae"));

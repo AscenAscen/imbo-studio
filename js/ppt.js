@@ -2,7 +2,8 @@
 // 글이 길면 먼저 글씨를 조금 줄이고, 그래도 넘치면 "(계속)" 장으로 나눔 (슬라이드 밖으로 잘리지 않게 줄 수를 미리 잼)
 import { todayKST } from "./backup.js";
 import { regionLabel } from "./regions.js";
-import { tocOf, allSlides, chapNums, hintOf, zoneWork, picsAt, repSec, flagsOf, zonesOf, zoneKey, gradeRows, top3All, autoHas, hasGrade, hasContent, kwOf, soloName, SPECIAL, ZONE_FIELDS, LIKES, ANAL, GRADE_FILL,
+import { colsOf, tbRows, bxHas } from "./forms.js";
+import { tocOf, allSlides, chapNums, formOf, zoneWork, picsAt, repSec, flagsOf, zonesOf, zoneKey, gradeRows, top3All, autoHas, hasGrade, hasContent, kwOf, soloName, SPECIAL, ZONE_FIELDS, LIKES, ANAL, GRADE_FILL,
   T3_COLS, T3_RATE, JH_COLS, itemText, itemSrc, itemRows, MARK_RE, stripMarks } from "./report.js";
 
 const NAVY = "002060", INK = "111111", MUTE = "7F7F7F", PINK = "FFCCCC";
@@ -208,6 +209,48 @@ export function buildPPT(r, P, pics = {}, only = null, form = "") {
     if (why) sl.addText(markRuns(why, { fontSize: 12, fontFace: FONT, color: "404040" }), { x, y: kws.length ? 1.08 : 0.75, w: W - x - 0.5, h: 0.32, margin: 0, valign: "middle" });
     return 1.55;
   }
+  // 장표의 표 (forms.js 모양) → { head, rows, colW }
+  const GAP = 0.2, zc = () => zonesOf(r).map((z) => ({ key: zoneKey(z), name: z.name }));
+  const formCols = (fm, s, w) => { const cs = [...(fm.t.rank ? [["_n", "순위", 0.7]] : []), ...colsOf(fm, zc(), s.tb || [])], sum = cs.reduce((a, c) => a + c[2], 0); return { cs, colW: cs.map((c) => (c[2] / sum) * w) }; };
+  function formTable(fm, s, w) {
+    const { cs, colW } = formCols(fm, s, w), BLK = { bold: true, color: "FFFFFF", fill: { color: "000000" }, fontFace: FONTB };
+    return { colW, w, head: cs.map((c) => cell(c[1], BLK)), rows: tbRows(s).map((q, i) => cs.map(([k]) => (k === "_n" ? cell(i + 1, { bold: true, fill: { color: "FFFF00" } }) : cell(q[k] ?? "", k === "note" || k === "loc" ? { align: "left" } : k === "name" ? { fontFace: FONTB } : {})))) };
+  }
+  // 글 상자 하나 (남색 제목 줄 + 테두리 칸)
+  const HDH = 0.42;
+  const headBox = (sl, x, y, w, h, head, hint = "") => {
+    sl.addShape(P.ShapeType.rect, { x, y, w, h, fill: { color: "FFFFFF" }, line: { color: "7F7F7F", width: 1 } });
+    sl.addShape(P.ShapeType.rect, { x, y, w, h: HDH, fill: { color: NAVY }, line: { color: NAVY } });
+    sl.addText([{ text: head, options: { fontSize: 14, fontFace: FONTB, color: "FFFFFF" } }, ...(hint ? [{ text: "   " + hint, options: { fontSize: 10, fontFace: FONT, color: "BFC8DA" } }] : [])], { x: x + 0.15, y, w: w - 0.3, h: HDH, valign: "middle", margin: 0 });
+  };
+  // 글 상자 여러 개를 grid 모양으로. 넘치면 다음 장으로. side: 왼쪽에 놓을 그림 묶음 → 놓았으면 true
+  function boxPages(id, title, grid, list, side, srcs) {
+    let X = 0.5, FW = W - 1, left = list.map((b) => b.ps), put1 = false, area = BOTTOM - TOP - GAP * (grid.length - 1);
+    const cw = (row) => (FW - GAP * (row.length - 1)) / row.length, need = (ps, pt, w) => HDH + 0.2 + (ps.length ? allH(ps, pt, w - 0.3, 4) : 0.4), rowsH = (pt) => grid.map((row) => Math.max(...row.map((j) => need(left[j], pt, cw(row))))), sum = (l) => l.reduce((a, b) => a + b, 0), fits = (pt) => sum(rowsH(pt)) <= area;
+    if (side) { X = 5.9; FW = W - 6.4; put1 = [14, 13, 12, 11].some(fits); if (!put1) { X = 0.5; FW = W - 1; } }
+    const pt = bestPt([14, 13, 12, 11, 10.5], fits); let first = true;
+    do {
+      if (!first) { grid = grid.map((row) => row.filter((j) => left[j].length)).filter((row) => row.length); area = BOTTOM - TOP - GAP * (grid.length - 1); X = 0.5; FW = W - 1; }      // 다음 장에는 글이 남은 상자만
+      const sl = first ? page(title) : cont(id, title); if (first && put1) putGrid(sl, side, 0.5, TOP, 5.2, BOTTOM - TOP); first = false;
+      const n = rowsH(pt), t = sum(n), even = area / grid.length; let hs;
+      if (t <= area) hs = n.map((h) => h + ((area - t) * h) / t); else { const small = n.filter((h) => h <= even), big = n.length - small.length; hs = n.map((h) => (h <= even ? h : (area - sum(small)) / big)); }
+      let y = TOP;
+      grid.forEach((row, ri) => { const w = cw(row); row.forEach((j, ci) => {
+        const x = X + ci * (w + GAP), h = hs[ri]; headBox(sl, x, y, w, h, list[j].head);
+        if (!left[j].length) return; const [a1, rest] = take(left[j], pt, w - 0.3, h - HDH - 0.15, 4); put(sl, a1, pt, 4, x + 0.15, y + HDH + 0.08, w - 0.3, h - HDH - 0.12); left[j] = rest;
+      }); y += hs[ri] + GAP; });
+      foot(sl, srcs);
+    } while (left.some((ps) => ps.length));
+    return put1;
+  }
+  // 입지 장표: 왼쪽 그림 · 오른쪽 표와 정리 글이 한 장에 들어가면 그 모양으로 (빈 양식과 같은 모양) → 그렸으면 true
+  function locPage(title, fm, s, txt, l, gHas, srcs) {
+    const y0 = gHas ? 1.55 : TOP, lw = 6.3, x = 0.5 + lw + GAP, w = W - 1 - lw - GAP, t = formTable(fm, s, w), hOf = (p) => [t.head, ...t.rows].reduce((a, row) => a + rowHOf(row, t.colW, p, 0.36), 0), tp = [12, 11, 10].find((p) => hOf(p) <= (BOTTOM - y0) * (txt ? 0.62 : 1)); if (!tp) return false;
+    const y1 = y0 + hOf(tp) + GAP, ps = txt ? paras(txt) : [], pt = [14, 13, 12, 11].find((p) => !ps.length || allH(ps, p, w - 0.3, 4) + HDH + 0.2 <= BOTTOM - y1); if (!pt) return false;
+    const sl = page(title); if (gHas) gradeHead(sl, s); putGrid(sl, l, 0.5, y0, lw, BOTTOM - y0); drawTable(sl, { ...t, x }, y0, tp, 0.36);
+    if (ps.length) { headBox(sl, x, y1, w, BOTTOM - y1, fm.main[0]); put(sl, ps, pt, 4, x + 0.15, y1 + HDH + 0.08, w - 0.3, BOTTOM - y1 - HDH - 0.12); }
+    foot(sl, srcs); return true;
+  }
   // 자동 표 → { head, rows, colW }
   function autoRows(slDef, s) {
     const a = flagsOf(slDef).auto, BLK = { bold: true, color: "FFFFFF", fill: { color: "000000" } }, YEL = { bold: true, color: "000000", fill: { color: "FFF2CC" } }, B = { fontFace: FONTB };
@@ -329,7 +372,7 @@ export function buildPPT(r, P, pics = {}, only = null, form = "") {
   // ── 빈 양식: 쓴 내용 없이 칸만 (PPT에서 바로 이어 쓰는 용도) ──
   // 안내 글은 칸의 제목 줄에만 두고, 글 칸은 글머리표만 있는 빈 칸 — 누르고 바로 쓰면 임보와 같은 글꼴로 적힘
   function formSlide(slDef, title, one = null) {
-    const a = flagsOf(slDef).auto, g = flagsOf(slDef).grade, k = hintOf(slDef), H = BOTTOM - TOP, FW = W - 1, G = 0.2;
+    const a = flagsOf(slDef).auto, fm = formOf(slDef), H = BOTTOM - TOP, FW = W - 1, G = 0.2;
     const BLK = { bold: true, color: "FFFFFF", fill: { color: "000000" }, fontFace: FONTB }, YEL = { bold: true, color: "000000", fill: { color: "FFF2CC" }, fontFace: FONTB };
     const fbox = (sl, x, y, w, h, head, hint = "", pt = 14) => {
       const HD = 0.42;
@@ -377,45 +420,26 @@ export function buildPPT(r, P, pics = {}, only = null, form = "") {
     if (a === "jeohwan") { const y = ftable(sl, 0.5, TOP, FW, 4.1, JH_COLS.map(([, nm]) => nm), [2.4, 1.1, 1.1, 1.1, 1.1, W - 7.8], 6, { yel: true }); return fbox(sl, 0.5, y + G, FW, BOTTOM - y - G, "✍ 종합 정리", "◎ 아주 좋음 · ○ 좋음 · △ 보통 · × 약함"); }
     if (a === "zonepref") return ftable(sl, 0.5, TOP, FW, H, ["우선순위", "생활권", "상", "중", "하"], [1, 2, 3.11, 3.11, 3.11], Math.min(10, Math.max(6, zonesOf(r).length)), { max: 0.9, fix: rank });
     if (a === "priority") { const y = ftable(sl, 0.5, TOP, FW, 4.1, ["구분", "순위", "단지", "매매/전세", "한줄 판단"], [1.8, 0.8, 2.6, 2, W - 8.2], 6, { yel: true, fix: (i, j) => (j === 1 ? cell(i + 1, { bold: true, fill: { color: "FFFF00" } }) : null) }); return fbox(sl, 0.5, y + G, FW, BOTTOM - y - G, "✍ 우선순위를 정한 이유"); }
-    if (slDef.concl || k === "decision") { const h2 = 2.6; fbox(sl, 0.5, TOP, FW, H - h2 - G, "🎯 결론", "이 지역에 투자할지, 언제·무엇을 살지"); const w2 = (FW - G) / 2, y = BOTTOM - h2; fbox(sl, 0.5, y, w2, h2, "📌 근거"); return fbox(sl, 0.5 + w2 + G, y, w2, h2, "⚠ 리스크 · 더 확인할 것"); }
-
-    if (g) {                                        // 입지 장표: 등급 줄 + 그림 + 표 + 글
+    const main = (fm && fm.main) || ["✍ 정리", ""];
+    if (fm && fm.loc) {                             // 입지 장표: 등급 줄 + 그림 + 표 + 글
       sl.addText("등급", { shape: P.ShapeType.roundRect, x: 0.5, y: 0.75, w: 1.25, h: 0.55, rectRadius: 0.08, align: "center", valign: "middle", fontSize: 18, fontFace: FONTB, color: "7F7F7F", margin: 0, fill: { color: "FFFFFF" }, line: { color: "000000", width: 1 } });
       sl.addText("#키워드   #키워드   #키워드", { x: 1.95, y: 0.72, w: W - 2.45, h: 0.36, fontSize: 16, fontFace: FONTB, color: NAVY, margin: 0, valign: "middle" });
       sl.addText("근거: ", { x: 1.95, y: 1.08, w: W - 2.45, h: 0.32, fontSize: 12, fontFace: FONT, color: "404040", margin: 0, valign: "middle" });
-      const [msg, heads, cols, hint] = ({
-        pop: ["인구 추이 그래프", ["구분", "인구", "세대수", "증감"], [1.4, 1, 1, 1], "늘어나는지, 어느 나이대가 많은지"],
-        job: ["업무지구 지도", ["업무지구·회사", "종사자 수", "거리·시간"], [2, 1, 1], "일자리의 양과 질"],
-        traffic: ["노선도·지하철 지도", ["주요 업무지구", "시간", "갈아타기"], [2, 1, 1], "강남·여의도·광화문까지"],
-        hojae_tr: ["노선 계획 지도", ["호재", "지금 단계", "예정", "영향 지역"], [1.8, 1, 1, 1.4], "착공 전이면 참고만"],
-        school: ["학교 배치 지도", ["중학교", "학업성취도", "배정 단지"], [1.5, 1, 1.8], "학원가와 선호 중학교"],
-        env: ["편의시설 지도·사진", ["종류", "이름", "위치·거리"], [1, 1.8, 1.4], "상권·병원·공원"],
-        hojae_env: ["개발 계획 지도", ["호재", "지금 단계", "예정", "영향 지역"], [1.8, 1, 1, 1.4], "착공 전이면 참고만"],
-        supply: ["입주 물량 그래프", ["입주 단지", "세대수", "입주 시기", "위치"], [1.8, 0.9, 1, 1.2], "적정 수요와 견주기, 옆 지역까지"],
-      })[k] || ["지도·그래프", ["구분", "내용", "비고"], [1, 2, 1], ""];
       const y0 = 1.55, h = BOTTOM - y0, lw = 6.3, x = 0.5 + lw + G, w = FW - lw - G;
-      pbox(sl, 0.5, y0, lw, h, msg);
-      const y = ftable(sl, x, y0, w, 2.75, heads, cols, 5, { max: 0.45 });
-      return fbox(sl, x, y + G, w, BOTTOM - y - G, "✍ 정리", hint);
+      pbox(sl, 0.5, y0, lw, h, fm.pic);
+      const y = ftable(sl, x, y0, w, 2.75, fm.t.cols.map((c) => c[1]), fm.t.cols.map((c) => c[2]), fm.t.n, { max: 0.45 });
+      return fbox(sl, x, y + G, w, BOTTOM - y - G, main[0], main[1]);
     }
-    // 표가 가득한 장표: [머리글, 열 너비, 줄 수, 아래 글 칸 제목]
-    const TB = { grade: [["급지", "지역·생활권", "대표 단지", "평형", "매매", "전세", "비고"], [0.8, 1.8, 2.2, 0.8, 1.2, 1.2, 3], 8, "✍ 견준 결과"],
-      top10: [["순위", "단지", "생활권", "평형", "이전 시세", "지금 매매", "지금 전세", "변화·비고"], [0.7, 2.3, 1.5, 0.8, 1.3, 1.3, 1.3, 2.4], 10, ""],
-      in_low: [["단지", "평형", "매매", "전세", "전세가율", "최고가 대비", "판단"], [2.2, 0.8, 1.2, 1.2, 1, 1.3, 3.6], 6, "✍ 같은 단지 안에서 싼 평형·동"],
-      btw_low: [["단지 A", "단지 B", "입지 차이", "가격 차이", "판단"], [2, 2, 2.6, 1.6, 3.2], 6, "✍ 가치에 비해 싼 단지"],
-      price_list: [["순위", "단지", "생활권", "평형", "매매", "전세", "투자금", "비고"], [0.7, 2.4, 1.5, 0.8, 1.2, 1.2, 1.2, 2.4], 12, ""],
-      front_list: [["순위", "지역", "단지", "평형", "매매", "전세", "투자금", "판단"], [0.7, 1.5, 2.3, 0.8, 1.2, 1.2, 1.2, 2.6], 10, ""] }[k];
-    if (TB) {
-      const [heads, cols, n, note] = TB, y = ftable(sl, 0.5, TOP, FW, note ? 4.3 : H, heads, cols, n, { fix: heads[0] === "순위" ? rank : null });
-      return note ? fbox(sl, 0.5, y + G, FW, BOTTOM - y - G, note) : undefined;
+    if (fm && fm.t) {                               // 표가 가득한 장표
+      const { cs } = formCols(fm, {}, FW), y = ftable(sl, 0.5, TOP, FW, fm.full ? H : 4.3, cs.map((c) => c[1]), cs.map((c) => c[2]), fm.t.n, { max: fm.t.zones ? 0.72 : 0.62, fix: fm.t.rank ? rank : null });
+      return fm.full ? undefined : fbox(sl, 0.5, y + G, FW, BOTTOM - y - G, main[0], main[1]);
     }
-    if (k === "grouping") { const z = zonesOf(r).slice(0, 6), names = Array.from({ length: Math.max(4, z.length) }, (_, i) => (z[i] ? z[i].name : z.length ? "" : `생활권 ${i + 1}`)); return ftable(sl, 0.5, TOP, FW, H, ["가격대", ...names], [1.3, ...names.map(() => 2)], 8, { max: 0.72 }); }
-    if (k === "tutor") { fbox(sl, 0.5, TOP, FW, 3.7, "🗣 들은 말씀"); return fbox(sl, 0.5, TOP + 3.7 + G, FW, H - 3.7 - G, "✅ 내가 적용할 것"); }
-    if (k === "front_onepage") {
-      const lw = 5.2, bw = (FW - lw - 2 * G) / 2, bh = (H - G) / 2; pbox(sl, 0.5, TOP, lw, H, "지역 지도");
-      return ["🧭 지역 한 줄 요약", "🏙 입지", "💰 시세", "🎯 투자 판단"].forEach((t, i) => fbox(sl, 0.5 + lw + G + (i % 2) * (bw + G), TOP + Math.floor(i / 2) * (bh + G), bw, bh, t, "", 13));
+    if (fm && fm.grid) {                            // 글 상자 여러 개
+      const all = [main, ...fm.boxes.map((b) => [b[1], b[2]])], X = fm.side ? 5.9 : 0.5, w0 = W - 0.5 - X; if (fm.side) pbox(sl, 0.5, TOP, 5.2, H, fm.side);
+      const hs = fm.grid.length === 2 ? (fm.side ? [(H - G) / 2, (H - G) / 2] : [(H - G) * 0.6, (H - G) * 0.4]) : [H]; let y = TOP;
+      return fm.grid.forEach((row, ri) => { const w = (w0 - G * (row.length - 1)) / row.length; row.forEach((j, ci) => fbox(sl, X + ci * (w + G), y, w, hs[ri], all[j][0], all[j][1], 13)); y += hs[ri] + G; });
     }
-    pbox(sl, 0.5, TOP, 7.4, H, "그림·지도·표"); fbox(sl, 7.9 + G, TOP, W - 8.4 - G, H, "✍ 정리");
+    pbox(sl, 0.5, TOP, 7.4, H, (fm && fm.side) || "그림·지도·표"); fbox(sl, 7.9 + G, TOP, W - 8.4 - G, H, main[0], main[1]);
   }
 
   // ── 보통 슬라이드 ──
@@ -425,12 +449,16 @@ export function buildPPT(r, P, pics = {}, only = null, form = "") {
     const charts = s.items.filter((it) => it.kind === "snap" && it.chart);
     const tables = s.items.filter((it) => it.kind === "table");
     const others = s.items.filter((it) => !(it.kind === "snap" && it.chart) && it.kind !== "table");
-    const srcs = (s.items.length === others.length ? s.items : others).map(itemSrc), txt = String(s.text || "").trim();
-    const fl = flagsOf(slDef), gHas = fl.grade && hasGrade(s);
-    let aHas = autoHas(r, slDef), skipMain = false, lead = false;
+    const srcs = (s.items.length === others.length ? s.items : others).map(itemSrc); let txt = String(s.text || "").trim(), again = false;
+    const fl = flagsOf(slDef), gHas = fl.grade && hasGrade(s), fm = formOf(slDef), tHas = !!(fm && fm.t && tbRows(s).length); if (tHas && s.tbSrc) srcs.push(s.tbSrc);
+    let aHas = autoHas(r, slDef) || tHas, skipMain = false, lead = false;
     const headY = (sl) => { if (!lead) return TOP; lead = false; return gradeHead(sl, s); };
     const picKey = "sl:" + id, pl = packs(pics[picKey] || []), pic = pl.length > 0, lost = !pic && picsAt(r, picKey).length > 0; let picUsed = 0;   // pl = 장표마다 놓을 그림 묶음, picUsed = 이미 놓은 묶음 수
     if (aHas && SPECIAL.has(fl.auto)) { special(fl.auto, slDef, s, title); aHas = false; skipMain = !txt && !others.length && !gHas; }
+    if (fm && fm.grid && bxHas(s)) {
+      const list = [{ head: fm.main[0], ps: txt ? paras(txt) : [] }, ...fm.boxes.map(([b, h]) => ({ head: h, ps: String((s.bx || {})[b] || "").trim() ? paras(s.bx[b]) : [] }))];
+      if (boxPages(id, title, fm.grid, list, fm.side && pic ? pl[0] : null, srcs)) picUsed = 1; txt = ""; again = true; skipMain = !others.length;
+    } else if (fm && fm.loc && tHas && pic && !others.length && locPage(title, fm, s, txt, pl[0], gHas, srcs)) { picUsed = 1; again = true; skipMain = true; }
 
     if (!skipMain && slDef.blank) {                 // ⬜ 빈 자리 (그림을 붙였으면 그림)
       const sl = page(title), ps = txt ? paras(txt) : [];
@@ -440,10 +468,10 @@ export function buildPPT(r, P, pics = {}, only = null, form = "") {
       foot(sl, srcs);
     } else if (!skipMain && gHas && !txt && !others.length && !aHas && !pic && (charts.length || tables.length)) lead = true;
     else if (!skipMain && (txt || others.length || gHas || aHas || pic || (!charts.length && !tables.length))) {
-      let sl = page(title), y = TOP;
+      let sl = again ? cont(id, title) : page(title), y = TOP;
       if (gHas) y = gradeHead(sl, s);
       if (aHas) {
-        const t = autoRows(slDef, s);
+        const t = tHas ? formTable(fm, s, W - 1) : autoRows(slDef, s);
         if (t && t.rows.length) { let rest; [y, rest] = drawTable(sl, t, y); while (rest.length) { foot(sl, srcs); sl = cont(id, title); [y, rest] = drawTable(sl, { ...t, rows: rest }, TOP); } y += 0.25; }
       }
       let ps = txt ? paras(txt) : [];
@@ -493,7 +521,7 @@ export function buildPPT(r, P, pics = {}, only = null, form = "") {
       do { const sl = page(t2 + (first ? "" : " (계속)")); [, rest] = drawTable(sl, { ...t, rows: rest }, headY(sl), 11, 0.38); foot(sl, [it.src]); first = false; } while (rest.length);
     });
     // 남은 그림은 바로 뒤 장표에
-    pl.slice(picUsed).forEach((l, i) => putGrid(i || picUsed ? cont(id, title) : page(title), l, 0.5, TOP, W - 1, 6.1));
+    pl.slice(picUsed).forEach((l, i) => putGrid(i || picUsed || again ? cont(id, title) : page(title), l, 0.5, TOP, W - 1, 6.1));
   }));
   return { region, slides: made, more };
 }

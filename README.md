@@ -5,7 +5,7 @@ GitHub Pages 로 열리고, 자료는 Firebase(단지 아틀라스와 같은 프
 
 ## 고칠 때 꼭 지킬 것
 
-- **파일을 고쳐 올리면 `index.html` 의 `v=18` 를 모두 한 번에 올리기** (`v=19`, `v=20` …). 안 바꾸면 브라우저가 예전 파일을 씁니다.
+- **파일을 고쳐 올리면 `index.html` 의 `v=19` 를 모두 한 번에 올리기** (`v=20`, `v=21` …). 안 바꾸면 브라우저가 예전 파일을 씁니다.
 - 새 js 파일을 만들면 `index.html` 의 importmap 목록에도 넣기.
 - `data` 폴더의 `population.json` · `age.json` · `hospitals.json` · `jobs.json` · `data_status.json` 은 자동 수집이 고치는 파일이라 **손으로 올리지 않기**.
 - 이 저장소는 누구나 볼 수 있으니 인증키·비밀번호를 적지 않기 (키는 GitHub Secrets 에만).
@@ -22,6 +22,8 @@ GitHub Pages 로 열리고, 자료는 Firebase(단지 아틀라스와 같은 프
 | `js/yt.js` | 유튜브 탭: 채널의 새 영상 받기(YouTube Data API v3), 봤음·나중에 보기, 보면서 메모 |
 | `js/auto.js` | 입지 탭의 자동 자료 (인구·직장·교통·학군·환경·공급) |
 | `js/report.js` · `js/reportui.js` · `js/ppt.js` | 임보 자료 / 임보 화면 (`#/report` 진도표 · `#/report/w` 작성 화면) / PPT 만들기 (`formSlide` = 빈 양식) |
+| `js/forms.js` | 장표마다 들어갈 표·글 상자와 "쓸 것" 안내 (작성 화면·PPT·빈 양식이 함께 씀 — 칸을 바꾸려면 여기) |
+| `js/repform.js` | 작성 화면의 칸, 되돌리기(이 기기에만 저장), 지난 임보 보기, 앞마당 모으기 |
 | `js/atlas-op.js` | 단지 아틀라스의 한판정리 호가 (임보 지역만 골라 읽기) |
 | `js/pics.js` | 임보 그림: 줄이기 · 구글과 이 기기에 저장 · 불러오기 |
 | `js/settings.js` · `js/backup.js` | 설정·휴지통 / 백업 |

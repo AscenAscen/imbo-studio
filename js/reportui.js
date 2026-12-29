@@ -14,6 +14,9 @@ import { buildPPT, planPPT, loadPPT, savePPT, willExport } from "./ppt.js";
 import { regionSelect, saveCard, inRegion, openCard } from "./cards.js";
 import { gather, GATHER, barChart } from "./auto.js";
 import * as PX from "./pics.js";
+import { guideHTML, tableHTML, boxesHTML, bindForm, tbAt, keepOld, keepTyping, openHist, pastHTML, bindPast, pastOf, openFront } from "./repform.js";
+import { newsPool } from "./news.js";
+import { newsKws } from "./hojae.js";
 const localTime = (t) => { const d = new Date(t); return isNaN(d) ? String(t) : d.toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }); };   // 저장된 시각(세계 표준시) → 우리 시각
 
 const markHTML = (t) => esc(t).replace(/==([^=\n]+?)==/g, "<mark>$1</mark>").replace(/!!([^!\n]+?)!!/g, '<b class="redm">$1</b>').replace(/\n/g, "<br>");
@@ -97,9 +100,9 @@ export function viewReport() {
 }
 const SEC = "imbo.sec";                          // 마지막에 쓰던 장표 (임보id|장표id)
 // 장표 하나를 작성 화면으로 열기
-function openSec(id) { S.rpSec = id; const r = activeRep(); if (r) { S.rpAt = r.id; LS.set(SEC, `${r.id}|${id}`); } if (location.hash === "#/report/w") UI.render(); else location.hash = "#/report/w"; }
+export function openSec(id) { S.rpSec = id; const r = activeRep(); if (r) { S.rpAt = r.id; LS.set(SEC, `${r.id}|${id}`); } if (location.hash === "#/report/w") UI.render(); else location.hash = "#/report/w"; }
 // 이어서 쓸 장표: 마지막에 쓰던 것, 그것을 완료했으면 아직 안 끝난 첫 장표
-const nextSec = (r) => { const last = S.rpSec && slideById(r, S.rpSec), nx = R.progressOf(r).next; return last && (!nx || !repSec(r, last.id).done) ? last : slideById(r, nx) || allSlides(tocOf(r))[0]; };
+export const nextSec = (r) => { const last = S.rpSec && slideById(r, S.rpSec), nx = R.progressOf(r).next; return last && (!nx || !repSec(r, last.id).done) ? last : slideById(r, nx) || allSlides(tocOf(r))[0]; };
 const shutNote = (r) => (r.closed ? `<div class="note">🔒 ${new Date(r.closedAt).toLocaleDateString("ko-KR")}에 마감한 임보예요. 담은 자료가 그때 내용으로 굳어 있어서, 카드를 나중에 고쳐도 이 임보는 바뀌지 않아요. PPT는 그대로 만들 수 있어요.</div>` : "");
 
 // ───────── ① 진도표 (첫 화면) ─────────
@@ -156,18 +159,22 @@ function writeHTML(r, toc, slides) {
       <fieldset class="rp-fs" ${shut ? "disabled" : ""}>
         <h3 class="h0">✍ ${esc(slidePath(r, k))}</h3>
         ${crit ? `<details class="hist" data-d="crit"><summary>📌 내 판단 기준 보기</summary><div class="hitem">${esc(crit).replace(/\n/g, "<br>")}</div></details>` : ""}
-        <div class="row wrap mk-bar"><button class="btn btn-small" id="mk-hl" title="고른 글자를 노란 형광으로">🖍 형광</button><button class="btn btn-small" id="mk-red" title="고른 글자를 빨간 굵은 글씨로">🔴 빨강</button>
+        ${shut ? "" : guideHTML(cur)}
+        <div class="row wrap mk-bar"><button class="btn btn-small" id="mk-hl" title="고른 글자를 노란 형광으로">🖍 형광</button><button class="btn btn-small" id="mk-red" title="고른 글자를 빨간 굵은 글씨로">🔴 빨강</button><button class="btn btn-small" id="mk-undo" title="이 장표의 이전 글을 골라 되돌려요">↶ 되돌리기</button>
           <span class="muted small">글자를 고르고 누르세요 · <code>==형광==</code> <code>!!빨강!!</code></span></div>
         ${fl.grade ? `<div class="gbox">
           <div class="row wrap"><span class="lbl0">등급</span>${["A", "B", "C"].map((g) => `<button class="gbtn ${s.grade === g ? "on g" + g : ""}" data-grade="${g}">${g}</button>`).join("")}<span class="muted small">A 강점 · B 보통 · C 약점</span></div>
           <div class="row wrap"><span class="lbl0">핵심 키워드</span>${[0, 1, 2].map((i) => `<input class="inp kw" data-kw="${i}" maxlength="20" placeholder="키워드 ${i + 1}" value="${esc((s.kw || [])[i] || "")}">`).join("")}</div>
           <div class="row"><span class="lbl0">근거</span><input class="inp" id="g-reason" data-f="reason" maxlength="80" placeholder="한 줄 근거 (예: 강남역 35분 · 신분당 환승)" value="${esc(s.reason || "")}"></div></div>` : ""}
-        ${autoBox(r, s, fl.auto)}
+        ${autoBox(r, s, fl.auto, cur)}
+        ${tableHTML(r, cur, s, shut)}
         ${textBox(r, cur, s, fl)}
+        ${boxesHTML(cur, s)}
         ${shut ? "" : `<div id="pbox">${picsHTML(r, cur, false)}</div>`}
         <div class="row wrap"><label class="chk"><input type="checkbox" id="rp-done" ${s.done ? "checked" : ""}> ✅ 작성 완료</label>
           <span class="muted small" id="rp-saved">${esc(saveState)}</span>
-          ${cur && cur.concl ? `<span class="spacer"></span><button class="btn btn-small" id="rp-thought">💭 생각정리로 저장</button>` : ""}</div>
+          ${cur && cur.concl ? `<span class="spacer"></span><button class="btn btn-small" id="rp-thought">💭 생각정리로 저장</button>` : ""}
+          <span class="spacer"></span>${i0 > 0 ? `<button class="btn btn-small" id="rp-pv">◀ 이전</button>` : ""}<button class="btn btn-small" id="rp-nx">${i0 < slides.length - 1 ? "다음 ▶" : "진도표로"}</button><button class="btn btn-gold-s" id="rp-fin">✅ 완료하고 ${i0 < slides.length - 1 ? "다음 ▶" : "끝내기"}</button></div>
       </fieldset>
       ${shut ? `<div id="pbox">${picsHTML(r, cur, true)}</div>` : ""}
       <div class="rp-one"><button class="btn btn-small" id="rp-one">⬇ 이 장표만 PPT로</button><button class="btn btn-small" id="rp-form" title="쓴 내용 없이 칸만 있는 PPT">⬇ 빈 양식</button><span class="muted small">표지·목차 없이 이 장표만 받아요 · 적은 내용이 없으면 빈 양식으로 나와요</span></div>
@@ -176,23 +183,25 @@ function writeHTML(r, toc, slides) {
 }
 // 글칸. 모양이 정해진 장표(시장상황·생활권 …)에서는 "추가 메모"로 접어 둠 — 여기 적으면 PPT에 장표가 한 장 더 생김
 function textBox(r, cur, s, fl) {
-  const extra = R.SPECIAL.has(fl.auto), has = String(s.text || "").trim();
+  const extra = R.SPECIAL.has(fl.auto), has = String(s.text || "").trim(), fm = R.formOf(cur);
   const ph = cur.concl ? "결론: 이 지역을 어떻게 보는지, 투자 판단과 리스크를 적어 주세요" : "담은 자료를 보며 이 슬라이드 내용을 정리해 주세요\n· 로 시작하면 PPT에서 글머리표가 붙어요";
-  const box = `<textarea id="rp-text" data-f="text" data-mkable class="inp" rows="${extra ? 5 : fl.grade || fl.auto ? 8 : 14}" placeholder="${ph}">${esc(s.text)}</textarea>
+  const box = `<textarea id="rp-text" data-f="text" data-mkable class="inp" rows="${extra ? 5 : fm && fm.t ? 6 : fm && fm.boxes ? 5 : fl.grade || fl.auto ? 8 : 14}" placeholder="${ph}">${esc(s.text)}</textarea>
         <div class="mk-prev ${/==|!!/.test(s.text) ? "" : "hidden"}" id="rp-prev-text">${markHTML(s.text)}</div>`;
   if (extra) return `<details class="memo" data-d="memo-${esc(cur.id)}" ${has ? "open" : ""}><summary>➕ 추가 메모 <span class="muted small">— 적으면 PPT에 장표가 한 장 더 생겨요</span></summary>${box}</details>`;
+  if (fm) return `<div class="lbl0 tlbl">${fm.main[0]}${fm.main[1] ? ` <span class="muted small">— ${esc(fm.main[1])}</span>` : ""}</div>${box}`;
   return `<div class="lbl0 tlbl">${fl.auto ? "✍ 내 글 <span class=\"muted small\">— 표 아래에 들어가요</span>" : "✍ 내 글"}</div>${box}`;
 }
 
 // ───────── 진도판 ─────────
 const ST_NAME = (k) => (k === "blank" ? "PPT에서 직접" : R.STATES.find((x) => x[0] === k)[1]);
 const stDot = (r, sl) => { const k = R.stateKey(r, sl), n = ST_NAME(k); return `<i class="st st-${k}" role="img" aria-label="${n}" title="${n}"></i>`; };
+export const dueChip = (r) => { const d = R.dueInfo(r); return `<button class="rgchip due ${d && d.left && d.d <= 3 ? "hot" : ""}" data-due>${d ? `📅 ${d.txt}` : "📅 마감일 정하기"}</button>`; };
 function progressHTML(r, pg) {
   const pct = pg.n ? Math.round((pg.all.done / pg.n) * 100) : 0;
   return `<div class="pgb"><div class="pgb-top"><b>완료 ${pg.all.done}/${pg.n}</b><span class="pgb-pct">${pct}%</span>
       <div class="pgb-bar" role="img" aria-label="완료 ${pct}%">${R.STATES.map(([s]) => (pg.all[s] ? `<i class="st-${s}" style="flex:${pg.all[s]}"></i>` : "")).join("")}</div>
       <span class="pgb-lg">${R.STATES.map(([s, n]) => `<span><i class="st st-${s}"></i>${n} ${pg.all[s]}</span>`).join("")}</span>
-      <span class="muted">${r.closed ? "" : `<button class="rgchip" id="rp-reg" title="임보 지역 바꾸기">📍 ${esc(regionLabel(r.region) || "지역 고르기")} ▾</button>`}${r.closed ? esc(regionLabel(r.region) || "지역 없음") : ""} · ${esc(r.ym || "")} <span class="small" id="rp-saved">${esc(saveState)}</span></span></div></div>`;
+      <span class="muted">${r.closed ? "" : `<button class="rgchip" id="rp-reg" title="임보 지역 바꾸기">📍 ${esc(regionLabel(r.region) || "지역 고르기")} ▾</button>`}${r.closed ? esc(regionLabel(r.region) || "지역 없음") : ""} · ${esc(r.ym || "")} ${r.closed ? "" : dueChip(r)} <span class="small" id="rp-saved">${esc(saveState)}</span></span></div></div>`;
 }
 
 // ───────── 📚 자료함 (다른 탭에 가지 않고 담기) ─────────
@@ -203,16 +212,25 @@ const autoKeys = (r, k) => GATHER.filter((g) => resolveSlide(r, g[2], true) === 
 const boxOn = (r, cur) => LS.get(BOX) !== "0" && !!cur && (!cur.blank || repSec(r, cur.id).items.length > 0);
 function boxTab(r, cur, items) {
   if (BX.rid !== r.id || BX.k !== cur.id) {      // 장표를 옮기면 맞는 메뉴를 새로 고름
-    const tab = items.length ? "got" : r.closed ? "got" : AT_OF[cur.id] ? "atlas" : autoKeys(r, cur.id).length ? "auto" : "card";
+    const tab = items.length || r.closed ? "got" : AT_OF[cur.id] ? "atlas" : autoKeys(r, cur.id).length ? "auto" : NEWS_OF.has(cur.id) && newsFor(cur.id).length ? "news" : cardList(r, cur.id, true).fit ? "card" : pastOf(r, cur).length ? "past" : "card";
     BX = { rid: r.id, k: cur.id, tab, all: false, q: "", allAuto: false }; AV = null;
   }
   return r.closed ? "got" : BX.tab;
 }
 function boxHTML(r, cur, items, shut) {
-  const tab = boxTab(r, cur, items), T = [["got", `🧺 담은 자료 ${items.length}`], ...(shut ? [] : [["auto", "📊 자동 자료"], ["card", "🗂 내 카드"], ["atlas", "🔗 아틀라스"]])];
+  const tab = boxTab(r, cur, items), T = [["got", `🧺 담은 자료 ${items.length}`], ...(shut ? [] : [["auto", "📊 자동 자료"], ["card", "🗂 내 카드"], ["atlas", "🔗 아틀라스"], ...(NEWS_OF.has(cur.id) ? [["news", "📰 뉴스"]] : []), ["past", "📁 지난 임보"]])];
   return `<div class="bx-h"><h3 class="h0">📚 자료함 <span class="muted small">${esc(regionLabel(r.region) || "지역 없음")}</span></h3><button class="btn btn-small" id="bx-close" title="자료함을 접고 글칸을 넓혀요">접기 ✕</button></div>
     <div class="pills nomb bx-tabs" role="tablist">${T.map(([k, n]) => `<button class="pill sm ${k === tab ? "on" : ""}" role="tab" aria-selected="${k === tab}" data-bxt="${k}">${n}</button>`).join("")}</div>
-    <div id="bx-body">${tab === "got" ? (items.length ? `<div class="list">${items.map((it, idx) => itemHTML(r, it, idx, shut)).join("")}</div>` : `<div class="empty small-empty">아직 담은 자료가 없어요.${shut ? "" : `<br><span class="muted">위의 메뉴에서 골라 담아 주세요.</span>`}</div>`) : tab === "atlas" ? atlasShell((AV && AV.tab) || AT_OF[cur.id] || "trk", true) : tab === "card" ? cardBoxHTML(r, cur) : `<div class="muted">자료를 모으는 중…</div>`}</div>`;
+    <div id="bx-body">${tab === "got" ? (items.length ? `<div class="list">${items.map((it, idx) => itemHTML(r, it, idx, shut)).join("")}</div>` : `<div class="empty small-empty">아직 담은 자료가 없어요.${shut ? "" : `<br><span class="muted">위의 메뉴에서 골라 담아 주세요.</span>`}</div>`) : tab === "atlas" ? atlasShell((AV && AV.tab) || AT_OF[cur.id] || "trk", true) : tab === "card" ? cardBoxHTML(r, cur) : tab === "past" ? pastHTML(r, cur, BX.past) : tab === "news" ? newsBoxHTML(r, cur) : `<div class="muted">자료를 모으는 중…</div>`}</div>`;
+}
+// 뉴스: 시장상황은 모든 기사, 호재 장표는 호재에 걸린 기사
+const NEWS_OF = new Set(["market", "hojae_tr", "hojae_env"]);
+const newsFor = (k) => newsPool().filter((n) => (k === "market" ? true : (n.cards || []).some((id) => { const c = S.cards.get(id); return c && (KIND_LOC[c.kind] === "traffic") === (k === "hojae_tr"); })));
+function newsBoxHTML(r, cur) {
+  const all = newsFor(cur.id), list = all.filter((n) => !BX.nk || newsKws(n).includes(BX.nk)).slice(0, 30), have = new Set(repSec(r, cur.id).items.map((x) => x.title));
+  return `${cur.id === "market" && S.newsKw.length ? `<select class="inp" id="nb-kw" aria-label="키워드">${["", ...S.newsKw].map((w) => `<option value="${esc(w)}" ${BX.nk === w ? "selected" : ""}>${w ? esc(w) : "모든 키워드"}</option>`).join("")}</select>` : ""}
+    ${list.length ? `<div class="list">${list.map((n) => `<div class="item rpi"><div class="main"><a class="ttl lnk" target="_blank" rel="noopener" href="${esc(/^https?:/i.test(n.link || "") ? n.link : "#")}">${esc(n.title)} ↗</a><div class="muted small">${esc(n.source || "")} · ${fmtDate(n.pub)}</div><div class="row">${have.has("📰 " + n.title) ? `<span class="chip okc">✓ 담음</span>` : `<button class="btn btn-small btn-gold-s" data-nbk="${esc(n.id)}">🧺 담기</button>`}</div></div></div>`).join("")}</div>`
+      : `<div class="empty small-empty">모인 기사가 없어요.<br><span class="muted">📰 뉴스 탭에서 키워드를 등록하면 여기에 나와요.</span></div>`}`;
 }
 // 자동 자료
 const AU = { key: "", list: null };
@@ -249,9 +267,9 @@ function take(rid, k, item) {
 }
 // 내 카드
 const fitCard = (r, c, k) => { const loc = R.LOC_OF_SLIDE[k] || k; return resolveSlide(r, R.defaultSec(c), true) === k || (c.type !== "hojae" && (c.locs || []).includes(loc)); };
-function cardList(r, k) {
+function cardList(r, k, fresh = false) {
   const near = (c) => !r.region || inRegion(c, r.region) || c.region === "ALL" || (!c.region && !(c.regions || []).length);
-  const q = BX.q.trim().split(/\s+/).filter(Boolean), all = liveCards().filter((c) => c.type !== "excel" && near(c)).sort(byRecent);
+  const q = (fresh ? "" : BX.q || "").trim().split(/\s+/).filter(Boolean), all = liveCards().filter((c) => c.type !== "excel" && near(c)).sort(byRecent);
   const fit = all.filter((c) => fitCard(r, c, k)), base = BX.all || q.length ? all : fit;
   return { fit: fit.length, all: all.length, list: q.length ? base.filter((c) => { const t = `${cardTitle(c)} ${c.body || ""} ${(c.answers || []).map((a) => a.text).join(" ")}`.toLowerCase(); return q.every((w) => t.includes(w.toLowerCase())); }) : base };
 }
@@ -296,6 +314,8 @@ function bindBox(rid, cur) {
   if (r.closed || BX.tab === "got") return;
   if (BX.tab === "auto") drawAuto(rid, cur).catch((e) => { console.warn(e); const el = $("bx-body"); if (el) el.innerHTML = `<div class="empty small-empty">자료를 모으지 못했어요: ${esc(errText(e))}</div>`; });
   if (BX.tab === "atlas") { if (!AV) { const t = AT_OF[k] || "trk"; AV = { tab: t, here: t !== "yard", sel: null, picked: null }; } boxOff = mountAtlas($("bx"), rid, AV, k); }
+  const nk = $("nb-kw"); if (nk) nk.onchange = () => { BX.nk = nk.value; nk.blur(); UI.render(); };
+  $("bx").querySelectorAll("[data-nbk]").forEach((b) => b.onclick = () => { const n = S.news.get(b.dataset.nbk); if (n) take(rid, k, { kind: "snap", title: `📰 ${n.title}`, text: n.title, src: `${n.source || "뉴스"} ${new Date(n.pub).toLocaleDateString("ko-KR")}` }); });
   if (BX.tab === "card") {
     const rows = () => { const el = $("bx-cards"); el.innerHTML = cardRows(S.reports.get(rid), k); act(); };
     const act = () => {
@@ -320,10 +340,10 @@ function pickBar(r, ids) {
     <button class="btn btn-small" data-pkset="done">✅ 완료한 것</button><button class="btn btn-small" data-pkset="todo">☐ 안 쓴 것</button><button class="btn btn-small" data-pkset="all">모두</button><button class="btn btn-small" data-pkset="none">모두 풀기</button>
     <span class="spacer"></span><label class="chk small" title="쓴 내용 없이 칸만 있는 PPT로 받아요"><input type="checkbox" id="pk-form" ${PK.form ? "checked" : ""}> 빈 양식으로만</label><button class="btn btn-small" id="pk-x">닫기</button><button class="btn btn-small btn-gold-s" id="pk-go" ${n ? "" : "disabled"}>⬇ 고른 장표 받기</button></div>`;
 }
-function autoBox(r, s, a) {
+function autoBox(r, s, a, cur) {
   const box = (title, body) => `<div class="abox"><div class="lbl0">${title}</div>${body}</div>`;
   if (a === "grades") return box(`📋 자동 등급표 <span class="muted small">— 각 슬라이드의 등급이 모여요</span>`, gradesHTML(r));
-  if (ROWDEFS[a]) return box(a === "top3" ? "🏆 TOP3 표" : "🔎 저환수원 (저평가·환금성·수익성·원금보존)", rowsEditHTML(s, ROWDEFS[a]));
+  if (ROWDEFS[a]) return (cur.id === "front_top3" && !r.closed ? `<div class="mt"><button class="btn btn-small" id="t3-get">📥 지난 임보 TOP3 모으기</button></div>` : "") + box(a === "top3" ? "🏆 TOP3 표" : "🔎 저환수원 (저평가·환금성·수익성·원금보존)", rowsEditHTML(s, ROWDEFS[a]));
   if (a === "market") return `<div class="abox"><div class="lbl0">👀 본 것 (Fact &amp; Summary)</div><textarea class="inp" data-f="fact" rows="6" data-mkable placeholder="· 서울 1~10월 누적: 강남 -1.6%, 외곽 +10% 이상\n· 거래량, 전세가 흐름…">${esc(s.fact || "")}</textarea>
       <div class="lbl0">💡 느낀 것</div><textarea class="inp" data-f="feel" rows="4" data-mkable placeholder="그래서 지금 시장을 어떻게 보는지">${esc(s.feel || "")}</textarea></div>`;
   if (a === "zones") return box("🧭 생활권 (우선순위 순)", zonesEditHTML(r, "edit"));
@@ -356,6 +376,7 @@ function itemHTML(r, it, idx, shut) {
 function bindBoth(rid) {
   $("rp-ppt").onclick = () => openExport(rid);
   const rg = $("rp-reg"); if (rg) rg.onclick = () => openRegion(rid);
+  $("content").querySelectorAll("[data-due]").forEach((b) => b.onclick = () => openRepInfo(rid));
   preparePics(rid);
   OP.warmOp(S.user.uid, S.reports.get(rid).region, () => !atlasOpen()).catch(() => {});
   AT.warm(S.user.uid, () => !atlasOpen()).catch(() => {});      // 🔗 아틀라스를 누르기 전에 미리 준비
@@ -403,7 +424,7 @@ export function bindReport() {
   if (!$("rp-text")) return;
   const rid = activeRep().id, k = S.rpSec, now = () => S.reports.get(rid), sec = () => repSec(now(), k), cur = slideById(now(), k);
   const ask = (p) => p.catch((e) => toast("저장 실패: " + errText(e), true));
-  const go = (id, top) => { flush(rid).catch(() => {}); openSec(id); if (top && window.innerWidth <= 1000) { const el = document.querySelector(".rp-nav"); if (el) el.scrollIntoView({ block: "start" }); } };
+  const go = (id, top) => { flush(rid).catch(() => {}); openSec(id); const el = document.querySelector(".rp-nav"); if (window.innerWidth > 1000) window.scrollTo(0, 0); else if (top && el) el.scrollIntoView({ block: "start" }); };
   c.querySelectorAll("[data-sec]").forEach((b) => b.onclick = () => go(b.dataset.sec));
   const ids = allSlides(tocOf(now())).map((s) => s.id), at = ids.indexOf(k);
   $("rp-slide").onchange = (e) => { const v = e.target.value; e.target.blur(); go(v, true); };
@@ -413,7 +434,11 @@ export function bindReport() {
   const rf0 = $("rp-form"); if (rf0) rf0.onclick = () => exportSome(rid, new Set([k]), rf0, "only");
   bindBoth(rid);
   c.querySelectorAll("[data-open]").forEach((b) => b.onclick = () => openCard(S.cards.get(b.dataset.open)));
+  const pv0 = $("rp-pv"), nx0 = $("rp-nx"), next = () => { if (at < ids.length - 1) go(ids[at + 1], true); else { flush(rid).catch(() => {}); location.hash = "#/report"; } };
+  if (pv0) pv0.onclick = () => go(ids[at - 1], true); nx0.onclick = next;
   if (now().closed) return;
+  $("rp-fin").onclick = () => { ask(setSec(rid, k, { done: true }, 0)); const pg = R.progressOf(now()); toast(pg.all.done === pg.n ? "🎉 모든 장표를 완료했어요!" : `✅ ${cur.name} 완료 (${pg.all.done}/${pg.n})`); next(); };
+  $("mk-undo").onclick = () => { flush(rid).catch(() => {}); openHist(rid, k); };
 
   // 글을 적으면: 화면의 값을 바로 고치고, 바뀐 칸만 0.6초 뒤에 저장 (칸을 떠나면 바로)
   const pane = c.querySelector(".rp-write"), ta = $("rp-text"), pv = $("rp-prev-text");
@@ -421,7 +446,9 @@ export function bindReport() {
   const list = () => clone(sec()[rf] || []), zs = () => clone(now().zones || []);
   const edit = (el, done) => {
     const d = el.dataset;
-    if (d.f) setSec(rid, k, { [d.f]: el.value });
+    if (d.f || d.t3 || d.z || d.tb || d.kw !== undefined) { if (el.matches("select")) keepOld(rid, k); else keepTyping(rid, k, el); }
+    if (d.tb) { const [i, f] = tbAt(el), l = clone(sec().tb || []); while (l.length <= i) l.push({}); l[i] = { ...l[i], [f]: el.value }; setSec(rid, k, { tb: l }); }
+    else if (d.f) setSec(rid, k, { [d.f]: el.value });
     else if (d.kw !== undefined) { const kw = [0, 1, 2].map((i) => (sec().kw || [])[i] || ""); kw[+d.kw] = el.value; setSec(rid, k, { kw }); }
     else if (d.t3) { const [i, f] = d.t3.split("."), rows = list(); rows[+i] = { ...rows[+i], [f]: el.value }; setSec(rid, k, { [rf]: rows }); }
     else if (d.z) { const [i, f] = d.z.split("."), z = zs(); z[+i] = { ...z[+i], [f]: el.value }; setRep(rid, { zones: z }); }
@@ -433,12 +460,15 @@ export function bindReport() {
   pane.addEventListener("change", (e) => { if (e.target.matches("select")) edit(e.target, false); });
   pane.addEventListener("focusout", () => flush(rid).catch(() => {}));
 
-  const put = (patch) => { ask(setSec(rid, k, patch, 0)); UI.render(); };
+  const put = (patch, sure = false) => { if (!("items" in patch) && !("done" in patch)) keepOld(rid, k, sure); ask(setSec(rid, k, patch, 0)); UI.render(); };
+  const ctx = { rid, k, cur, now, sec, put, r0: now(), setPast: (v) => { BX.past = v; UI.render(); } };
+  bindForm(ctx); if (BX.tab === "past" && $("bx")) bindPast(ctx, BX.past);
+  const t3g = $("t3-get"); if (t3g) t3g.onclick = () => openFront(ctx);
   c.querySelectorAll("[data-grade]").forEach((b) => b.onclick = () => put({ grade: sec().grade === b.dataset.grade ? "" : b.dataset.grade }));
   const t3add = $("t3-add"); if (t3add) t3add.onclick = () => put({ [rf]: [...list(), {}] });
-  c.querySelectorAll("[data-t3rm]").forEach((b) => b.onclick = () => { const rows = list(), i = +b.dataset.t3rm; if (Object.values(rows[i] || {}).some((v) => String(v).trim()) && !confirm(`"${rows[i].name || "이 줄"}"을(를) 표에서 뺄까요?`)) return; rows.splice(i, 1); put({ [rf]: rows }); });
+  c.querySelectorAll("[data-t3rm]").forEach((b) => b.onclick = () => { const rows = list(), i = +b.dataset.t3rm; if (Object.values(rows[i] || {}).some((v) => String(v).trim()) && !confirm(`"${rows[i].name || "이 줄"}"을(를) 표에서 뺄까요?`)) return; rows.splice(i, 1); put({ [rf]: rows }, true); });
   c.querySelectorAll("[data-t3up]").forEach((b) => b.onclick = () => { const rows = list(), i = +b.dataset.t3up; [rows[i - 1], rows[i]] = [rows[i], rows[i - 1]]; put({ [rf]: rows }); });
-  const zput = (zones) => { ask(setRep(rid, { zones }, 0)); UI.render(); };
+  const zput = (zones) => { keepOld(rid, k, true); ask(setRep(rid, { zones }, 0)); UI.render(); };
   const zadd = $("z-add"); if (zadd) zadd.onclick = () => { zput([...zs(), { id: newId("z"), name: "" }]); const l = $("content").querySelectorAll("[data-z$='.name']"); if (l.length) l[l.length - 1].focus(); };
   c.querySelectorAll("[data-zrm]").forEach((b) => b.onclick = () => { const z = zs(), i = +b.dataset.zrm;
     if ((z[i].name || "").trim() && !confirm(`"${z[i].name}" 생활권을 지울까요? 시세지도·단지분석 내용도 함께 지워져요.`)) return;
@@ -485,7 +515,8 @@ export function bindReport() {
 function reportForm(r) {
   return `<div class="lbl">임보 이름</div><input id="rf-title" class="inp" value="${esc(r ? r.title : (S.region ? regionLabel(S.region) + " 임장보고서" : "임장보고서"))}">
     <div class="grid2"><div><div class="lbl">지역</div><select id="rf-region" class="inp"></select></div>
-    <div><div class="lbl">월</div><input id="rf-ym" class="inp" type="month" value="${esc(r ? r.ym : todayKST().slice(0, 7))}"></div></div>`;
+    <div><div class="lbl">월</div><input id="rf-ym" class="inp" type="month" value="${esc(r ? r.ym : todayKST().slice(0, 7))}"></div></div>
+    <div class="lbl">📅 마감일 <span class="muted">(정하면 남은 날과 하루에 쓸 장 수가 보여요 · 비워도 돼요)</span></div><input id="rf-due" class="inp" type="date" value="${esc((r && r.due) || "")}">`;
 }
 function openNewReport(after) {
   const reps = repList();
@@ -514,7 +545,7 @@ function openNewReport(after) {
     if (!title) return toast("임보 이름을 적어 주세요", true);
     const opts = Object.fromEntries([...sheet.querySelectorAll("[data-cp]")].map((x) => [x.dataset.cp, x.checked]));
     try {
-      const { id, how } = await R.createReport({ title, region: $("rf-region").value, ym: $("rf-ym").value || todayKST().slice(0, 7) }, S.reports.get($("rf-from").value) || null, opts);
+      const { id, how } = await R.createReport({ title, region: $("rf-region").value, ym: $("rf-ym").value || todayKST().slice(0, 7), due: $("rf-due").value }, S.reports.get($("rf-from").value) || null, opts);
       closeModal(); toast(savedMsg(how, "새 임보를 만들었어요"));
       if (after) after(id); else { if (location.hash !== "#/report") location.hash = "#/report"; UI.render(); }
     } catch (e) { toast("만들기 실패: " + errText(e), true); }
@@ -544,13 +575,13 @@ function openRegion(rid, after) {
     catch (e) { toast("저장 실패: " + errText(e), true); }
   });
 }
-function openRepInfo(rid) {
+export function openRepInfo(rid) {
   const r = S.reports.get(rid);
   openModal(`<div class="sheet-h">✏ 임보 정보<button class="x" data-close>✕</button></div>${reportForm(r)}
     <div class="sheet-f"><span class="spacer"></span><button class="btn" data-close>취소</button><button class="btn btn-gold-s" id="rf-go">저장</button></div>`, { guard: true });
   regionSelect($("rf-region"), r.region, true); $("rf-region").options[0].textContent = "지역 고르기";
   $("rf-go").onclick = () => busy($("rf-go"), "저장 중…", async () => {
-    try { const moved = $("rf-region").value !== r.region, how = await setRep(rid, { title: $("rf-title").value.trim() || r.title, region: $("rf-region").value, ym: $("rf-ym").value }, 0); if (moved) { BX = { rid: "", k: "", tab: "" }; AV = null; } closeModal(); toast(savedMsg(how)); UI.render(); }
+    try { const moved = $("rf-region").value !== r.region, how = await setRep(rid, { title: $("rf-title").value.trim() || r.title, region: $("rf-region").value, ym: $("rf-ym").value, due: $("rf-due").value }, 0); if (moved) { BX = { rid: "", k: "", tab: "" }; AV = null; } closeModal(); toast(savedMsg(how)); UI.render(); }
     catch (e) { toast("저장 실패: " + errText(e), true); }
   });
 }
@@ -754,6 +785,16 @@ const AT_HINT = { trk: "top3", op: "price_list", yard: "front_list", land: "grad
 const atNow = () => ({ cloud: AT.AS.data ? { data: AT.AS.data } : null, grouping: AT.AS.grouping });
 const atlasOpen = () => !!$("at-body");
 const pyOf = (it) => (it.pyeong ? String(it.pyeong).replace(/평$/, "") : AT.toPyeong(it.g));
+// 고른 단지 → 장표의 표 줄 (가격순 나열 · 단지 내/간 저평가 · 투자후보 리스트)
+const AT_TB = new Set(["price_list", "in_low", "btw_low", "front_list"]);
+const atRow = (x, op) => { const s = op ? x.s : x.q && x.q.s, r = op ? x.r : x.q && x.q.r; return { name: (op ? x.it.nm : x.it.name) || "", zone: x.it.zone || x.it.dn || "", size: String(op ? x.py : pyOf(x.it)), sale: AT.eok(s), rent: AT.eok(r), gap: s != null && r != null ? AT.eok(s - r) : "", rate: s && r ? Math.round((r / s) * 100) + "%" : "", s }; };
+function toRows(kind, list, old, max, area) {
+  let l;
+  if (kind === "btw_low") { l = []; const nm = (x) => `${x.name} ${x.size}평 ${x.sale}억`; for (let i = 0; i < list.length; i += 2) { const a = list[i], b = list[i + 1]; l.push({ name: nm(a), ...(b ? { b: nm(b), ...(a.s && b.s ? { gap: AT.eok(Math.abs(a.s - b.s)) + "억" } : {}) } : {}) }); } }
+  else l = list.map((x) => (kind === "in_low" ? { name: x.name, size: x.size, sale: x.sale, rent: x.rent, rate: x.rate } : { ...(kind === "front_list" ? { area } : { zone: x.zone }), name: x.name, size: x.size, sale: x.sale, rent: x.rent, gap: x.gap }));
+  const key = (x) => [x.name, x.b, x.size].join("|"), have = new Set(old.map(key)), add = l.filter((x) => !have.has(key(x))), rows = [...old, ...add].slice(0, max);
+  return { rows, add: rows.length - old.length, left: old.length + add.length - rows.length };
+}
 // ── 한판정리 호가 목록 (임보 지역만) ── o = { py: 평형, hh: 세대수, lo·hi: 가격대(억), by: 순서, n: 몇 곳 }
 const OP_BY = { top: "비싼 순", low: "싼 순", gap: "갭 작은 순", up: "많이 오른 순", down: "많이 내린 순" }, OP_PY = [["", "모든 평형"], ["59", "59㎡"], ["74", "74㎡"], ["84", "84㎡"], ["big", "대형(37평~)"]];
 const opDef = (k = "") => (k === "top10" ? { py: "84", hh: 0, lo: "", hi: "", by: "top", n: 10 } : { py: "", hh: 0, lo: "", hi: "", by: "top", n: 30 });
@@ -887,7 +928,7 @@ function mountAtlas(root, rid, V, slide = "") {
       const col = (v) => (/^\+/.test(v) ? "up" : /^-/.test(v) ? "down" : ""), nOn = ck ? V.picked.filter(Boolean).length : 0;
       body = `<div class="xwrap at-tbl"><table class="xt"><thead><tr>${ck ? `<th><input type="checkbox" id="at-all" aria-label="모두 고르기" ${V.picked.every(Boolean) ? "checked" : ""}></th>` : ""}${T.headers.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead>
         <tbody>${T.rows.map((row, i) => `<tr>${ck ? `<td><input type="checkbox" data-atp="${i}" ${V.picked[i] ? "checked" : ""}></td>` : ""}${row.map((v, j) => `<td class="${op && T.hasCol && (j === 6 || j === 7) ? col(v) : ""}">${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
-        <p class="muted small">${op ? `<b id="at-n">${nOn}</b>곳 고름 · 조건에 맞는 ${T.total}곳 중 ${T.rows.length}곳 표시${T.none ? ` · 매매 호가가 없는 ${T.none}개는 뺐어요` : ""}${T.hasD ? "" : " · 다음 달에 한 번 더 수집하면 변화 칸이 저절로 생겨요"} · ` : `${T.rows.length}줄 · `}${ck ? "TOP3·저환수원 슬라이드를 고르면 표 대신 후보 줄로 들어가요 · " : ""}PPT에서는 넘치면 다음 장으로 나눠 나가요.</p>
+        <p class="muted small">${op ? `<b id="at-n">${nOn}</b>곳 고름 · 조건에 맞는 ${T.total}곳 중 ${T.rows.length}곳 표시${T.none ? ` · 매매 호가가 없는 ${T.none}개는 뺐어요` : ""}${T.hasD ? "" : " · 다음 달에 한 번 더 수집하면 변화 칸이 저절로 생겨요"} · ` : `${T.rows.length}줄 · `}${ck ? "TOP3·저환수원·가격순·저평가·투자후보 장표를 고르면 표 대신 후보 줄로 들어가요 · " : ""}PPT에서는 넘치면 다음 장으로 나눠 나가요.</p>
         ${V.tab === "trk" && T.list.some((x) => x.it.zone) ? `<button class="btn btn-small" id="at-zones">🧭 생활권 목록 가져오기</button>` : ""}`;
     }
     $("at-body").innerHTML = head + body;
@@ -919,7 +960,12 @@ function mountAtlas(root, rid, V, slide = "") {
             rows.push(t);
           });
           if (left) note = ` (자리가 ${ROWDEFS[auto].max}개라 ${left}곳은 뺐어요)`;
-          how = await setSec(rid, k, { [f]: rows }, 0);
+          keepOld(rid, k, true); how = await setSec(rid, k, { [f]: rows }, 0);
+        } else if ((op || V.tab === "trk") && sl && AT_TB.has(R.hintOf(sl)) && R.formOf(sl)) {
+          const want = T.list.filter((_, i) => V.picked[i]); if (!want.length) return toast("고른 단지가 없어요", true);
+          const res = toRows(R.hintOf(sl), want.map((x) => atRow(x, op)), (s.tb || []).filter((q) => Object.values(q || {}).some((v) => String(v).trim())), R.formOf(sl).t.max, regionLabel(cur.region));
+          note = ` · 표에 ${res.add}줄${res.left ? ` (자리가 모자라 ${res.left}줄은 뺐어요)` : ""}`; if (!res.add) return toast("이미 표에 있는 단지예요", true);
+          keepOld(rid, k, true); how = await setSec(rid, k, { tb: res.rows, tbSrc: T.src }, 0);
         } else {
           const rows = op || V.tab === "trk" ? T.rows.filter((_, i) => V.picked[i]) : T.rows;
           if (!rows.length) return toast("고른 줄이 없어요", true);
@@ -1140,7 +1186,7 @@ function reportTexts(r) {
   const out = [], T = (v) => String(v || "").trim();
   allSlides(tocOf(r)).forEach((sl) => {
     const s = repSec(r, sl.id), a = flagsOf(sl).auto;
-    const parts = [s.text, s.fact, s.feel, kwOf(s).map((k) => "#" + k).join(" "), s.reason, ...(s.top3 || []).map((t) => [t.name, t.size, t.price, t.risk, t.note].filter(Boolean).join(" ")), ...(s.jh || []).map((t) => [t.name, t.note].filter(Boolean).join(" ")),
+    const parts = [s.text, s.fact, s.feel, kwOf(s).map((k) => "#" + k).join(" "), s.reason, ...(s.top3 || []).map((t) => [t.name, t.size, t.price, t.risk, t.note].filter(Boolean).join(" ")), ...(s.jh || []).map((t) => [t.name, t.note].filter(Boolean).join(" ")), ...Object.values(s.bx || {}), ...(s.tb || []).map((t) => Object.values(t || {}).filter(Boolean).join(" ")),
       ...(a === "zones" ? (r.zones || []).map((z) => [z.name, z.pref, z.leader, z.invest, z.likeH, z.likeM, z.likeL].filter(Boolean).join(" ")) : []), ...(a === "zoneanal" ? (r.zones || []).map((z) => [z.name, ...ANAL.map(([f]) => z[f])].filter(Boolean).join(" ")) : []),
       ...s.items.filter((it) => it.kind !== "card" || it.fz).map((it) => `${itemTitle(it)} ${it.kind === "table" ? itemRows(it).slice(0, 60).map((x) => x.join(" ")).join(" ") : itemText(it)}`)].map(T).filter(Boolean);
     if (parts.length) out.push({ sl, text: stripMarks(parts.join(" · ")) });

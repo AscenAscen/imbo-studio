@@ -3,6 +3,7 @@ import { db, F } from "./fb.js";
 import { S, LS, LOC, ytBody, clone, newId, cardTitle, levelOf, commit, HKINDS } from "./core.js";
 import { todayKST } from "./backup.js";
 import { regionLabel } from "./regions.js";
+import { FORMS, ANY_LOC, formHas } from "./forms.js";
 
 // ───────── 목차 (내 양식) ─────────
 // 목차 = 대분류(장) → 슬라이드. 담은 자료·글은 슬라이드마다 sections[슬라이드id] 에 저장.
@@ -72,6 +73,12 @@ export const JH_COLS = [["name", "단지"], ["low", "저평가"], ["liquid", "�
 export const ROWDEFS = { top3: { field: "top3", cols: T3_COLS, prio: true, max: 5, add: "+ 후보 추가" }, jeohwan: { field: "jh", cols: JH_COLS, prio: false, max: 12, add: "+ 단지 추가" } };
 
 const T = (v) => String(v || "").trim();
+// 이 장표의 칸 모양 (forms.js). 모양이 따로 정해진 장표(시장상황·생활권·TOP3 …)와 빈 자리는 없음
+export function formOf(sl) {
+  const { auto, grade } = flagsOf(sl); if (auto || sl.blank) return null;
+  const f = sl.concl ? FORMS.decision : FORMS[hintOf(sl)];
+  return grade ? (f && f.loc ? f : ANY_LOC) : f && !f.loc ? f : null;
+}
 export const zonesOf = (r) => (r.zones || []).filter((z) => T(z.name));
 export const zoneKey = (z) => z.id || z.name;
 export const flagsOf = (sl) => ({ grade: sl.grade ?? GRADE_IDS.has(sl.id), auto: sl.auto ?? AUTO_BY_ID[sl.id] ?? "" });
@@ -108,11 +115,11 @@ export function slotsOf(r, sl) {
 export const picList = (r) => [COVER, ...allSlides(tocOf(r))].flatMap((sl) => slotsOf(r, sl).flatMap(({ key }) => picsAt(r, key).map((m) => ({ key, m, sl }))));
 
 // 이 슬라이드에 내보낼 내용이 있는지
-export const hasContent = (r, sl) => { const s = repSec(r, sl.id); return !!(s.items.length || picsAt(r, "sl:" + sl.id).length || T(s.text) || hasGrade(s) || autoHas(r, sl)); };
+export const hasContent = (r, sl) => { const s = repSec(r, sl.id); return !!(s.items.length || picsAt(r, "sl:" + sl.id).length || T(s.text) || hasGrade(s) || formHas(s) || autoHas(r, sl)); };
 // 생활권마다 만드는 장표는 생활권 이름만 있다고 쓴 것이 아님 → 그 장표에서 직접 적거나 붙인 것이 있는지
 const ZF = { sisemap: ZONE_FIELDS.concat(LIKES), zonepref: LIKES, zoneanal: ANAL }, ZP = { sisemap: "sise:", zoneanal: "anal:" };
 export const zoneWork = (r, a, z) => ZF[a].some(([f]) => T(z[f])) || !!(ZP[a] && picsAt(r, ZP[a] + zoneKey(z)).length);
-export const isWritten = (r, sl) => { const a = flagsOf(sl).auto, s = repSec(r, sl.id); return hasContent(r, sl) && !(ZP[a] && !s.items.length && !T(s.text) && !picsAt(r, "sl:" + sl.id).length && !zonesOf(r).some((z) => zoneWork(r, a, z))); };
+export const isWritten = (r, sl) => { const a = flagsOf(sl).auto, s = repSec(r, sl.id); return hasContent(r, sl) && !(ZP[a] && !s.items.length && !T(s.text) && !formHas(s) && !picsAt(r, "sl:" + sl.id).length && !zonesOf(r).some((z) => zoneWork(r, a, z))); };
 // 진도: done 완료 · write 쓰는 중 · items 자료만 담음 · none 안 씀 · blank 빈 자리(PPT에서 직접)
 export const STATES = [["done", "완료"], ["write", "쓰는 중"], ["items", "자료만"], ["none", "안 씀"]];
 const STATE_OF = { "✅": "done", "✍": "write", "🧺": "items", "☐": "none", "⬜": "blank" };
@@ -131,7 +138,7 @@ export function progressOf(r) {
 export function slideState(r, sl) {
   const s = repSec(r, sl.id), a = flagsOf(sl).auto;
   if (s.done) return "✅";
-  if (T(s.text) || s.grade || (s.top3 || []).length || (s.jh || []).length || T(s.fact) || T(s.feel) || (a && !["grades", "priority"].includes(a) && (ZF[a] ? zonesOf(r).some((z) => (a === "sisemap" ? picsAt(r, "sise:" + zoneKey(z)).length > 0 : zoneWork(r, a, z))) : autoHas(r, sl)))) return "✍";
+  if (T(s.text) || s.grade || formHas(s) || (s.top3 || []).length || (s.jh || []).length || T(s.fact) || T(s.feel) || (a && !["grades", "priority"].includes(a) && (ZF[a] ? zonesOf(r).some((z) => (a === "sisemap" ? picsAt(r, "sise:" + zoneKey(z)).length > 0 : zoneWork(r, a, z))) : autoHas(r, sl)))) return "✍";
   return s.items.length || slotsOf(r, sl).some((x) => picsAt(r, x.key).length) ? "🧺" : sl.blank ? "⬜" : "☐";
 }
 
@@ -267,14 +274,14 @@ export function addItem(rid, k, item, wait = 0) {
 export async function createReport(data, from = null, opts = {}) {
   const ref = F.doc(F.collection(db, "imbo_reports"));
   const now = Date.now();
-  const doc = { title: data.title, region: data.region || "", ym: data.ym, toc: clone(from ? tocOf(from) : S.reportTpl || DEFAULT_TPL), sections: {}, thoughtId: "", createdAt: now, updatedAt: now };
+  const doc = { title: data.title, region: data.region || "", ym: data.ym, due: data.due || "", toc: clone(from ? tocOf(from) : S.reportTpl || DEFAULT_TPL), sections: {}, thoughtId: "", createdAt: now, updatedAt: now };
   if (from) {
     doc.copiedFrom = from.id;
     if (opts.zones && from.zones) doc.zones = clone(from.zones);
     Object.entries(from.sections || {}).forEach(([k, s]) => {
       const o = {};
       if (opts.grades) ["grade", "kw", "reason"].forEach((f) => { if (s[f] !== undefined) o[f] = clone(s[f]); });
-      if (opts.text) ["text", "fact", "feel", "top3", "jh"].forEach((f) => { if (s[f] !== undefined) o[f] = clone(s[f]); });
+      if (opts.text) ["text", "fact", "feel", "top3", "jh", "bx", "tb", "tbSrc"].forEach((f) => { if (s[f] !== undefined) o[f] = clone(s[f]); });
       if (opts.items && (s.items || []).length) o.items = clone(s.items).map(({ fz, ...it }) => it);
       if (Object.keys(o).length) doc.sections[k] = o;
     });
@@ -344,4 +351,10 @@ export const regionOfRep = (r) => regionLabel(r.region) || "지역 없음";
 export const kindName = (k) => (HKINDS[k] || ["", ""])[1];
 export const critKey = (k) => (LOC[LOC_OF_SLIDE[k] || k] ? LOC_OF_SLIDE[k] || k : "");
 export const newRepId = newId;
+// 📅 마감일까지 남은 날과 하루 분량 → { d, left, per, txt } (정하지 않았거나 마감한 임보는 null)
+export function dueInfo(r) {
+  if (!r || !/^\d{4}-\d{2}-\d{2}$/.test(r.due || "") || r.closed) return null;
+  const pg = progressOf(r), left = pg.n - pg.all.done, d = Math.round((Date.parse(r.due) - Date.parse(todayKST())) / 86400000), per = left ? Math.ceil(left / Math.max(1, d)) : 0;
+  return { d, left, per, txt: `${d > 0 ? `D-${d}` : d === 0 ? "오늘 마감" : `마감 ${-d}일 지남`}${!left ? " · 모두 완료 👍" : d > 0 ? ` · 하루 ${per}장씩` : ` · ${left}장 남음`}` };
+}
 export const thisYm = () => todayKST().slice(0, 7);
