@@ -4,6 +4,7 @@ import { regionLabel, kinCodes } from "./regions.js";
 import { esc, matchCard, snippet, highlight } from "./search.js";
 import { todayKST, downloadExcel } from "./backup.js";
 import * as AT from "./atlas.js";
+import * as OP from "./atlas-op.js";
 import { $, S, UI, LS, isOwner, liveCards, byRecent, clone, newId, LOC, TYPES, cardTitle, isStale, KIND_LOC,
   openModal, closeModal, toast, errText, commit, savedMsg, busy, markDirty, modalOpen, man, forget, fmtDate } from "./core.js";
 import * as R from "./report.js";
@@ -154,13 +155,13 @@ function progressHTML(r, pg, nums, k) {
   return `<div class="pgb"><div class="pgb-top"><b>완료 ${pg.all.done}/${pg.n}</b><span class="pgb-pct">${pct}%</span>
       <div class="pgb-bar" role="img" aria-label="완료 ${pct}%">${R.STATES.map(([s]) => (pg.all[s] ? `<i class="st-${s}" style="flex:${pg.all[s]}"></i>` : "")).join("")}</div>
       <span class="pgb-lg">${R.STATES.map(([s, n]) => `<span><i class="st st-${s}"></i>${n} ${pg.all[s]}</span>`).join("")}</span>
-      <span class="muted">${esc(regionLabel(r.region) || "지역 없음")} · ${esc(r.ym || "")}</span></div>
+      <span class="muted">${r.closed ? "" : `<button class="rgchip" id="rp-reg" title="임보 지역 바꾸기">📍 ${esc(regionLabel(r.region) || "지역 고르기")} ▾</button>`}${r.closed ? esc(regionLabel(r.region) || "지역 없음") : ""} · ${esc(r.ym || "")}</span></div>
     <div class="pgb-ch">${pg.chs.filter((c) => c.n).map((c) => `<button class="pchip ${c.done === c.n ? "full" : c.started ? "half" : ""} ${c.ch.slides.some((x) => x.id === k) ? "here" : ""}" data-pgo="${esc(c.next)}" title="${c.done === c.n ? "모두 완료했어요" : "누르면 이 장에서 아직 안 끝난 장표로 가요"}">${c.done === c.n ? "✓ " : ""}${esc(chapLabel(c.ch, nums))} <b>${c.done}/${c.n}</b></button>`).join("")}</div></div>`;
 }
 
 // ───────── 📚 자료함 (다른 탭에 가지 않고 담기) ─────────
 // 담은 자료 · 자동 자료(인구·직장·학군·공급) · 내 카드(호재·질문·생각 …) · 아틀라스. 늘 이 임보의 지역으로 보여 줌
-const BOX = "imbo.box", AT_OF = { grade: "land", top10: "mv", price_list: "trk", in_low: "trk", btw_low: "trk", top3: "trk", front_top3: "trk", jeohwan: "trk", front_list: "yard", front_onepage: "one", grouping: "grp" };
+const BOX = "imbo.box", AT_OF = { grade: "land", top10: "op", price_list: "op", in_low: "op", btw_low: "op", top3: "trk", front_top3: "trk", jeohwan: "trk", front_list: "yard", front_onepage: "one", grouping: "grp" };
 let BX = { rid: "", k: "", tab: "" }, AV = null, boxOff = null;
 const autoKeys = (r, k) => GATHER.filter((g) => resolveSlide(r, g[2], true) === k).map((g) => g[0]);
 const boxOn = (r, cur) => LS.get(BOX) !== "0" && !!cur && (!cur.blank || repSec(r, cur.id).items.length > 0);
@@ -181,7 +182,7 @@ function boxHTML(r, cur, items, shut) {
 const AU = { key: "", list: null };
 async function drawAuto(rid, cur) {
   const el = $("bx-body"), r = S.reports.get(rid), k = cur.id, mine = autoKeys(r, k), loc = R.LOC_OF_SLIDE[k] || k;
-  if (!r.region) { el.innerHTML = `<div class="empty small-empty">임보의 지역을 먼저 골라 주세요.<br><button class="btn btn-small mt" id="bx-reg">✏ 지역 고르기</button></div>`; $("bx-reg").onclick = () => openRepInfo(rid); return; }
+  if (!r.region) { el.innerHTML = `<div class="empty small-empty">임보의 지역을 먼저 골라 주세요.<br><button class="btn btn-small mt" id="bx-reg">📍 지역 고르기</button></div>`; $("bx-reg").onclick = () => openRegion(rid); return; }
   const keys = BX.allAuto || !mine.length ? (BX.allAuto ? null : []) : mine;
   const map = ["traffic", "env"].includes(loc) ? `<div class="note small">🗺 ${esc(LOC[loc].n)} 지도 자료는 넓은 화면이 필요해서 <button class="lnk" data-goloc="${loc}">${LOC[loc].i} ${esc(LOC[loc].n)} 탭</button>에서 담아요. 임보작성으로 돌아오면 이 장표가 그대로 열려요.</div>` : "";
   const foot = BX.allAuto ? "" : `<button class="btn btn-small" id="bx-all">${mine.length ? "다른 자동 자료도 보기" : "이 지역의 자동 자료 모두 보기"}</button>`;
@@ -328,6 +329,7 @@ export function bindReport() {
   $("rp-slide").onchange = (e) => { const v = e.target.value; e.target.blur(); go(v, true); };
   $("rp-prev").onclick = () => go(ids[at - 1], true); $("rp-next").onclick = () => go(ids[at + 1], true);
   $("rp-edit").onclick = () => openRepInfo(rid);
+  const rg = $("rp-reg"); if (rg) rg.onclick = () => openRegion(rid);
   $("rp-ppt").onclick = () => openExport(rid);
   bindBox(rid, cur); bindPics(rid, cur); preparePics(rid);
   c.querySelectorAll("[data-pgo]").forEach((b) => b.onclick = () => go(b.dataset.pgo, true));
@@ -342,6 +344,7 @@ export function bindReport() {
     $("pk-x").onclick = () => { PK = null; UI.render(); };
     $("pk-go").onclick = () => exportSome(rid, new Set(ids0), $("pk-go"));
   }
+  OP.warmOp(S.user.uid, now().region, () => !atlasOpen()).catch(() => {});
   AT.warm(S.user.uid, () => !atlasOpen()).catch(() => {});      // 🔗 아틀라스를 누르기 전에 미리 준비
   $("rp-close").onclick = () => toggleClose(rid);
   $("rp-del").onclick = async () => {
@@ -460,13 +463,37 @@ function openNewReport(after) {
     } catch (e) { toast("만들기 실패: " + errText(e), true); }
   });
 }
+// ───────── 📍 임보 지역 바꾸기 ─────────
+const regBtn = (r) => `<div class="regrow">📍 <b>${esc(regionLabel(r.region) || "지역 없음")}</b> 자료를 보여 주고 있어요 <button class="btn btn-small" data-reg>지역 바꾸기</button></div>`;
+// 옛 지역 이름으로 담은 자동 자료 (인구 그래프 · 시세 TOP10 …)
+const oldAuto = (r, code) => (code ? allSlides(tocOf(r)).flatMap((sl) => repSec(r, sl.id).items.filter((it) => String(it.auto || "").endsWith(":" + code)).map((it) => ({ sl, it }))) : []);
+async function setRegion(rid, code, drop) {
+  const r = S.reports.get(rid), was = r.region, a = regionLabel(was), b = regionLabel(code), patch = { region: code };
+  if (a && b && r.title.includes(a)) patch.title = r.title.replace(a, b);
+  if (drop) new Set(oldAuto(r, was).map((x) => x.sl.id)).forEach((k) => { patch[`sections.${k}.items`] = repSec(r, k).items.filter((it) => !String(it.auto || "").endsWith(":" + was)); });
+  const how = await setRep(rid, patch, 0); BX = { rid: "", k: "", tab: "" }; AV = null; return how;
+}
+function openRegion(rid, after) {
+  const r = S.reports.get(rid), n = oldAuto(r, r.region).length, a = regionLabel(r.region), filled = allSlides(tocOf(r)).some((sl) => String(repSec(r, sl.id).text || "").trim());
+  openModal(`<div class="sheet-h">📍 임보 지역 ${a ? "바꾸기" : "고르기"}<button class="x" data-close>✕</button></div>
+    <div class="lbl">${esc(r.title)} (${esc(r.ym || "")})</div><select id="rg-sel" class="inp"></select>
+    ${n ? `<label class="chk mt"><input type="checkbox" id="rg-drop" checked> 전에 담은 ${esc(a)} 자동 자료 ${n}개도 빼기</label>` : ""}
+    ${a ? `<p class="muted small">적어 둔 글, 생활권, 직접 담은 카드·표, 그림은 그대로 남아요.${filled ? ` 이미 ${esc(a)} 내용을 많이 적었다면 <b>+ 새 임보</b>로 따로 만드는 편이 안전해요.` : ""}</p>` : ""}
+    <div class="sheet-f"><span class="spacer"></span><button class="btn" data-close>취소</button><button class="btn btn-gold-s" id="rg-go">${a ? "바꾸기" : "정하기"}</button></div>`);
+  regionSelect($("rg-sel"), r.region, true); $("rg-sel").options[0].textContent = "지역 고르기";
+  $("rg-go").onclick = () => busy($("rg-go"), "바꾸는 중…", async () => {
+    const code = $("rg-sel").value, same = code === r.region; if (!code) return toast("지역을 골라 주세요", true);
+    try { if (!same) { const how = await setRegion(rid, code, !!($("rg-drop") && $("rg-drop").checked)); toast(savedMsg(how, `📍 ${regionLabel(code)}(으)로 바꿨어요`)); } closeModal(); UI.render(); if (after) after(); }
+    catch (e) { toast("저장 실패: " + errText(e), true); }
+  });
+}
 function openRepInfo(rid) {
   const r = S.reports.get(rid);
   openModal(`<div class="sheet-h">✏ 임보 정보<button class="x" data-close>✕</button></div>${reportForm(r)}
     <div class="sheet-f"><span class="spacer"></span><button class="btn" data-close>취소</button><button class="btn btn-gold-s" id="rf-go">저장</button></div>`, { guard: true });
   regionSelect($("rf-region"), r.region, true); $("rf-region").options[0].textContent = "지역 고르기";
   $("rf-go").onclick = () => busy($("rf-go"), "저장 중…", async () => {
-    try { const how = await setRep(rid, { title: $("rf-title").value.trim() || r.title, region: $("rf-region").value, ym: $("rf-ym").value }, 0); closeModal(); toast(savedMsg(how)); UI.render(); }
+    try { const moved = $("rf-region").value !== r.region, how = await setRep(rid, { title: $("rf-title").value.trim() || r.title, region: $("rf-region").value, ym: $("rf-ym").value }, 0); if (moved) { BX = { rid: "", k: "", tab: "" }; AV = null; } closeModal(); toast(savedMsg(how)); UI.render(); }
     catch (e) { toast("저장 실패: " + errText(e), true); }
   });
 }
@@ -509,16 +536,18 @@ export function openBasket(item, hint) {
 // ───────── ⚡ 이 지역 자료 한 번에 담기 ─────────
 async function openGather(rid) {
   const r = S.reports.get(rid);
-  if (!r.region) { toast("먼저 임보의 지역을 골라 주세요", true); return openRepInfo(rid); }
+  if (!r.region) return openRegion(rid, () => openGather(rid));
   openModal(`<div class="sheet-h">⚡ ${esc(regionLabel(r.region))} 자료 한 번에 담기<button class="x" data-close>✕</button></div>
+    ${regBtn(r)}
     <p class="muted small">고른 자료를 알맞은 슬라이드에 넣어요. 전에 이 방법으로 담은 자료는 새 값으로 바뀌고, 직접 적은 글은 건드리지 않아요.</p>
-    <div id="ga-body"><div class="empty small-empty">자료를 모으는 중…</div></div>
+    <div id="ga-body" data-r="${esc(r.region)}"><div class="empty small-empty">자료를 모으는 중…</div></div>
     <div class="sheet-f"><span class="muted small" id="ga-n"></span><span class="spacer"></span><button class="btn" data-close>취소</button><button class="btn btn-gold-s" id="ga-go" disabled>🧺 담기</button></div>`);
-  const [autos, at] = await Promise.all([gather(r.region), AT.peek(S.user.uid).then((x) => (x.data ? null : AT.check(S.user.uid))).then(atNow).catch(() => null)]);
-  if (!$("ga-body")) return;
+  $("sheet").querySelector("[data-reg]").onclick = () => openRegion(rid, () => openGather(rid));
+  const uid = S.user.uid, [autos, op] = await Promise.all([gather(r.region), OP.peekOp(uid, r.region).then((x) => (x.data ? x : OP.checkOp(uid, r.region))).then((x) => (x.region === r.region ? x.data : null)).catch(() => null)]);
+  if (!$("ga-body") || $("ga-body").dataset.r !== r.region) return;
   const list = autos.map((g) => ({ ...g, why: g.item ? "" : "아직 자료가 없어요" }));
-  const mv = at && at.cloud ? atlasTable("mv", at, r, true, null) : null;
-  list.push({ key: "top10", label: "📈 시세 TOP10 변화 표 (아틀라스 시세트래킹)", hint: "top10", on: true, item: mv && mv.rows.length ? mvItem(mv, r) : null, why: at && at.cloud ? "이 지역의 시세트래킹 호가가 없어요" : "아틀라스 기록을 읽지 못했어요" });
+  const top = op ? opTop10(r, op) : null;
+  list.push({ key: "top10", label: `📈 시세 TOP10 표 (한판정리 호가${top && top.list.length && top.opt.py ? " · 84㎡" : ""})`, hint: "top10", on: true, item: top && top.rows.length ? opItem(top, r, top.rows, "top10") : null, why: op ? "한판정리에 이 지역 호가가 없어요" : "아틀라스 기록을 읽지 못했어요" });
   liveCards().filter((c) => c.type === "hojae" && inRegion(c, r.region)).sort(byRecent).forEach((c) => {
     const k = KIND_LOC[c.kind] === "traffic" ? "hojae_tr" : "hojae_env";
     list.push({ key: "h" + c.id, label: `🚀 ${c.title}${isWeak(c) ? " (착공 전 → 참고)" : ""}`, hint: k, on: true, item: { kind: "card", id: c.id, title: c.title, ...(isWeak(c) ? { ref: true } : {}) } });
@@ -662,15 +691,32 @@ async function conclusionToThought(rid, text, announce) {
 }
 
 // ───────── 🔗 단지 아틀라스에서 가져오기 (읽기만) ─────────
-const AT_TABS = [["trk", "📈 시세트래킹"], ["mv", "📊 시세 변화"], ["yard", "🥇 1등뽑기"], ["land", "🏛 랜드마크"], ["one", "📄 원페이지 글"], ["grp", "🧮 시세그룹핑"]];
-const AT_HINT = { trk: "price_list", mv: "top10", yard: "front_list", land: "grade", one: "front_onepage", grp: "grouping" };
+const AT_TABS = [["op", "🧩 한판정리"], ["trk", "📈 시세트래킹"], ["yard", "🥇 1등뽑기"], ["land", "🏛 랜드마크"], ["one", "📄 원페이지 글"], ["grp", "🧮 시세그룹핑"]];
+const AT_HINT = { trk: "top3", op: "price_list", yard: "front_list", land: "grade", one: "front_onepage", grp: "grouping" };
 // 지금 가진 자료 (이 PC의 것 또는 받아 둔 것). 새 자료 확인은 atlas.js 의 check 가 뒤에서 함
 const atNow = () => ({ cloud: AT.AS.data ? { data: AT.AS.data } : null, grouping: AT.AS.grouping });
 const atlasOpen = () => !!$("at-body");
 const pyOf = (it) => (it.pyeong ? String(it.pyeong).replace(/평$/, "") : AT.toPyeong(it.g));
-const sgnE = (v) => (v == null ? "" : `${v > 0 ? "+" : ""}${AT.eok(v) || 0}`);
-const MV_SORT = { top: "비싼 순", up: "많이 오른 순", down: "많이 내린 순" };
-const mvItem = (T, r) => ({ kind: "table", auto: `top10:${r.region}`, title: `아틀라스 — ${T.title}`, headers: T.headers, rows: T.rows, src: T.src, base: T.ym ? `${String(T.ym).slice(0, 4)}-${String(T.ym).slice(4)}` : "" });
+// ── 한판정리 호가 목록 (임보 지역만) ── o = { py: 평형, hh: 세대수, lo·hi: 가격대(억), by: 순서, n: 몇 곳 }
+const OP_BY = { top: "비싼 순", low: "싼 순", gap: "갭 작은 순", up: "많이 오른 순", down: "많이 내린 순" }, OP_PY = [["", "모든 평형"], ["59", "59㎡"], ["74", "74㎡"], ["84", "84㎡"], ["big", "대형(37평~)"]];
+const opDef = (k = "") => (k === "top10" ? { py: "84", hh: 0, lo: "", hi: "", by: "top", n: 10 } : { py: "", hh: 0, lo: "", hi: "", by: "top", n: 30 });
+function opTable(r, data, o0) {
+  const o = { ...opDef(), ...(o0 || {}) }, { list: all, none } = OP.opRows(data), hasD = all.some((x) => x.d != null); if (!hasD && ["up", "down"].includes(o.by)) o.by = "top";
+  const inPy = (x) => !o.py || (o.py === "big" ? x.py >= 37 : x.bin === o.py), lo = parseFloat(o.lo) * 10000, hi = parseFloat(o.hi) * 10000;
+  let l = all.filter((x) => inPy(x) && (!+o.hh || (x.it.hh || 0) >= +o.hh) && !(x.s < lo) && !(x.s > hi));
+  if (o.by === "up") l = l.filter((x) => x.d > 0); if (o.by === "down") l = l.filter((x) => x.d < 0); if (o.by === "gap") l = l.filter((x) => x.gap != null);
+  l.sort({ top: (a, b) => b.s - a.s, low: (a, b) => a.s - b.s, gap: (a, b) => a.gap - b.gap, up: (a, b) => b.pct - a.pct, down: (a, b) => a.pct - b.pct }[o.by]);
+  const total = l.length; if (+o.n) l = l.slice(0, +o.n);
+  const yms = [...new Set(l.map((x) => x.ym))].sort(), when = yms.length ? (yms.length > 1 ? `${AT.ymDot(yms[0])}~${AT.ymDot(yms[yms.length - 1])}` : AT.ymDot(yms[0])) : "", chg = l.some((x) => x.d != null), sg = (v) => (v > 0 ? "+" : ""), top = yms[yms.length - 1] || "";
+  return { op: true, hasCol: chg, opt: o, list: l, all: all.length, total, none, hasD, ym: top, pyN: Object.fromEntries(OP_PY.map(([k]) => [k, all.filter((x) => !k || (k === "big" ? x.py >= 37 : x.bin === k)).length])),
+    title: `한판정리 호가 — ${regionLabel(r.region)} ${o.py === "big" ? "대형 " : o.py ? o.py + "㎡ " : ""}${OP_BY[o.by]} (${when})`,
+    headers: ["단지", "동", "평형", "매매(억)", "전세(억)", "갭(억)", ...(chg ? ["변화(억)", "변화율"] : []), "연식", "세대수"],
+    rows: l.map((x) => [x.it.nm || "", x.it.dn || "", `${x.py}평`, AT.eok(x.s), AT.eok(x.r) + (x.rym ? ` (${AT.ymDot(x.rym).slice(2)})` : ""), AT.eok(x.gap), ...(chg ? [x.d == null ? "" : sg(x.d) + (AT.eok(x.d) || "0"), x.pct == null ? "" : `${sg(x.pct)}${x.pct.toFixed(1)}%`] : []), x.it.yr || "", x.it.hh || ""].map(String)),
+    src: `단지 아틀라스 한판정리 (네이버 호가 수집, ${when})` };
+}
+const opItem = (T, r, rows, k) => ({ kind: "table", ...(k === "top10" ? { auto: `top10:${r.region}` } : {}), title: `아틀라스 — ${T.title}`, headers: T.headers, rows, src: T.src, base: T.ym ? `${String(T.ym).slice(0, 4)}-${String(T.ym).slice(4)}` : "" });
+// ⚡ 한 번에 담기용 시세 TOP10: 84㎡ 비싼 순 (84가 3곳보다 적으면 모든 평형)
+function opTop10(r, data) { let T = opTable(r, data, opDef("top10")); if (T.list.length < 3) T = opTable(r, data, { ...opDef("top10"), py: "" }); return T; }
 // 탭별 표 만들기 → { title, headers, rows, src, … }
 function atlasTable(tab, d, r, onlyHere, sel) {
   const data = (d.cloud && d.cloud.data) || {}, kin = kinCodes(r.region);
@@ -682,16 +728,6 @@ function atlasTable(tab, d, r, onlyHere, sel) {
       return { it, q, row: [it.name, `${pyOf(it)}평`, it.buildYear || "", it.households || "", it.zone || "", q ? AT.eok(q.s) : "", q ? AT.eok(q.r) : "", q && q.s != null && q.r != null ? AT.eok(q.s - q.r) : "", q ? AT.ymDot(q.ym) : ""] };
     }).sort((a, b) => ((b.q && b.q.s) || 0) - ((a.q && a.q.s) || 0));
     return { title: "시세트래킹 단지 (매매 높은 순)", headers: ["단지", "평형", "연식", "세대수", "생활권", "매매(억)", "전세(억)", "갭(억)", "기준월"], rows: list.map((x) => x.row), list, src: "단지 아틀라스 시세트래킹 (내 호가 기록)" };
-  }
-  if (tab === "mv") {   // 달마다 적어 둔 호가로 변화 계산
-    const items = tracked(), yms = AT.quoteMonths(items), o = { ym: 0, prev: 0, by: "top", n: 10, ...(sel || {}) }, ym = yms.includes(+o.ym) ? +o.ym : yms[0], prev = yms.includes(+o.prev) && +o.prev < ym ? +o.prev : 0;
-    let l = ym ? AT.moves(items, ym, prev) : [];
-    if (o.by !== "top") l = l.filter((x) => x.pct != null && (o.by === "up" ? x.pct > 0 : x.pct < 0));
-    l.sort(o.by === "up" ? (a, b) => b.pct - a.pct : o.by === "down" ? (a, b) => a.pct - b.pct : (a, b) => b.s - a.s);
-    l = l.slice(0, +o.n || 10);
-    const from = [...new Set(l.filter((x) => x.was).map((x) => x.was.ym))], label = from.length === 1 ? `${AT.ymDot(from[0])} → ${AT.ymDot(ym)}` : `앞 기록 → ${AT.ymDot(ym || "")}`;
-    return { title: `시세 TOP${Math.max(l.length, 1)} 변화 (${label}, ${MV_SORT[o.by]})`, headers: ["순위", "단지", "평형", "이전 매매(억)", "지금 매매(억)", "변화(억)", "변화율", "전세(억)", "전세 변화(억)"], yms, ym, prev, opt: { ...o, ym, prev },
-      rows: l.map((x, i) => [String(i + 1), x.it.name, `${pyOf(x.it)}평`, x.was ? AT.eok(x.was.s) + (from.length > 1 ? ` (${AT.ymDot(x.was.ym)})` : "") : "", AT.eok(x.s), x.was ? sgnE(x.ds) : "첫 기록", x.pct == null ? "" : `${x.pct > 0 ? "+" : ""}${x.pct.toFixed(1)}%`, AT.eok(x.r), sgnE(x.dr)]), src: `단지 아틀라스 시세트래킹 (내 호가 기록, ${AT.ymDot(ym || "")})` };
   }
   if (tab === "yard") {
     const picks = data["apt.yardPicks.v1"] || {}, cx = data["apt.yard.v1"] || {};
@@ -728,8 +764,8 @@ function atlasTable(tab, d, r, onlyHere, sel) {
   return { title: `시세그룹핑 — ${b.name}`, headers: ["가격대", ...(b.zones || []).map((z) => z.name)], rows, src: "단지 아틀라스 시세그룹핑 (이 PC)", boards: st.boards.map((x) => x.name), bi };
 }
 // 창 위쪽 한 줄: 연결 상태 · 어느 자료를 보고 있는지 · 새 자료
-function atlasStat() {
-  const A = AT.AS, from = { here: "이 기기의 아틀라스", copy: "지난번에 받은 자료", cloud: "구글에서 받은 자료" }[A.src] || "", when = A.at ? ` · 마지막 동기화 ${localTime(A.at)}` : "";
+function atlasStat(A = AT.AS) {
+  const from = { here: "이 기기의 아틀라스", copy: "지난번에 받은 자료", cloud: "구글에서 받은 자료" }[A.src] || "", when = A.at ? ` · 마지막 동기화 ${localTime(A.at)}` : "";
   const line = (cls, t, btn = "") => `<div class="at-stat ${cls}"><span>${t}</span>${btn}</div>`;
   if (A.next) return line("new", "🔔 <b>더 새로운 자료가 있어요.</b> 지금 보는 표는 그대로 두었어요.", `<button class="btn btn-small btn-gold-s" id="at-swap">새 자료로 바꾸기</button>`);
   if (A.st === "load") return line("", `⏳ ${A.data ? "새 자료를 뒤에서 받는 중" : "처음 한 번 자료를 받는 중"} ${A.done}/${A.total}${A.data ? ` <span class="muted">— 아래 표는 ${from}예요</span>` : ""}`) + `<div class="at-bar"><i style="width:${A.total ? (A.done / A.total) * 100 : 0}%"></i></div>`;
@@ -737,13 +773,17 @@ function atlasStat() {
   if (A.st === "err") return line("bad", `⚠ ${esc(AT.whyText(A.err))}${A.data ? `<br><span class="muted">아래 표는 ${from}${when}</span>` : ""}`);
   return A.st === "ok" ? line("ok", `✅ 최신이에요 <span class="muted">${from}${when}</span>`) : line("", `${from}${when}`);
 }
+const opHead = (T) => { const o = T.opt, sel = (k, l) => `<select class="mini" data-opo="${k}">${l.map(([v, n]) => `<option value="${v}" ${String(o[k]) === String(v) ? "selected" : ""}>${n}</option>`).join("")}</select>`;
+  return T.all ? `<div class="row wrap op-f">${sel("py", OP_PY.map(([k, n]) => [k, `${n} ${T.pyN[k]}`]))}${sel("hh", [[0, "세대수 전체"], [100, "100세대 이상"], [300, "300세대 이상"], [500, "500세대 이상"], [1000, "1,000세대 이상"]])}
+    <span class="op-r"><input class="inp" type="number" min="0" step="0.5" data-opo="lo" value="${esc(o.lo)}" placeholder="최저" aria-label="최저 매매가(억)">~<input class="inp" type="number" min="0" step="0.5" data-opo="hi" value="${esc(o.hi)}" placeholder="최고" aria-label="최고 매매가(억)">억</span>
+    ${sel("by", Object.entries(OP_BY).filter(([k]) => T.hasD || !["up", "down"].includes(k)))}${sel("n", [[10, "10곳"], [20, "20곳"], [30, "30곳"], [50, "50곳"], [100, "100곳"], [0, "모두"]])}</div>` : ""; };
 const atlasShell = (tab, box) => `<div id="at-stat"></div>
     <div class="pills nomb" id="at-tabs">${AT_TABS.map(([k, n]) => `<button class="pill ${box ? "sm" : ""} ${k === tab ? "on" : ""}" data-attab="${k}">${n}</button>`).join("")}</div>
     <div id="at-body" class="at-body"><div class="empty small-empty">불러오는 중…</div></div>
     <div class="${box ? "row wrap" : "sheet-f wrap"}"><button class="btn btn-small" id="at-reload">↻ 다시 읽기</button><span class="spacer"></span>
       <select id="at-to" class="inp at-to"></select><button class="btn btn-gold-s ${box ? "btn-small" : ""}" id="at-go" disabled>🧺 담기</button></div>`;
 function openAtlas(rid) {
-  const V = { tab: S.atTab || "trk", sel: null, picked: null }; V.here = V.tab !== "yard";
+  const V = { tab: S.atTab || "op", sel: null, picked: null }; V.here = V.tab !== "yard";
   let off = null;
   openModal(`<div class="sheet-h">🔗 단지 아틀라스에서 가져오기<button class="x" data-close>✕</button></div>
     <p class="muted small">아틀라스 자료는 <b>읽기만</b> 해요 (아틀라스 쪽은 바뀌지 않아요). 가져온 표·글은 이 임보에 복사돼요.</p>${atlasShell(V.tab)}`, { onClose: () => { if (off) off(); } });
@@ -752,46 +792,54 @@ function openAtlas(rid) {
 // root 안에 아틀라스 화면을 붙임. V = { tab, here, sel, picked } 는 다시 그려도 이어짐. slide: 자료함이면 지금 장표
 function mountAtlas(root, rid, V, slide = "") {
   const r = S.reports.get(rid), uid = S.user.uid, $ = (id) => root.querySelector("#" + id);
-  let drawn = -1, ready = !!AT.AS.data, off = null;
+  const st = () => (V.tab === "op" ? OP.OS : AT.AS), ver = () => `${V.tab === "op" ? "op" : "at"}${st().v}`;     // 지금 탭이 보는 자료 (한판정리는 따로 읽음)
+  let drawn = "", ready = !!AT.AS.data, opReady = OP.OS.region === r.region && !!OP.OS.data, off = null;
   const opts = (l, cur, f = AT.ymDot) => l.map((y) => `<option value="${y}" ${y === cur ? "selected" : ""}>${f(y)}</option>`).join("");
   const stat = () => {
     if (!$("at-stat")) return;
-    $("at-stat").innerHTML = atlasStat();
-    const w = $("at-swap"); if (w) w.onclick = () => AT.takeNext();
-    $("at-reload").disabled = ["check", "load"].includes(AT.AS.st);
+    const op = V.tab === "op", A = st();
+    $("at-stat").innerHTML = op && !r.region ? "" : atlasStat(A);
+    const w = $("at-swap"); if (w) w.onclick = () => (op ? OP.takeOp() : AT.takeNext());
+    $("at-reload").disabled = ["check", "load"].includes(A.st);
   };
   const draw = () => {
     if (!$("at-body")) return;
-    const d = atNow(); drawn = AT.AS.v;
-    const T = atlasTable(V.tab, d, r, V.here, V.sel);
+    const d = atNow(), op = V.tab === "op"; drawn = ver();
+    const T = op ? opTable(r, r.region && OP.OS.region === r.region ? OP.OS.data : null, V.op || (V.op = opDef(slide))) : atlasTable(V.tab, d, r, V.here, V.sel);
     const tgt = $("at-to"), keep = tgt.dataset.tab === V.tab ? tgt.value : "";
     tgt.innerHTML = slideOptions(r, keep || slide || resolveSlide(r, AT_HINT[V.tab])); tgt.dataset.tab = V.tab;
-    const head = `<div class="row wrap">${V.tab !== "grp" ? `<label class="chk small"><input type="checkbox" id="at-here" ${V.here ? "checked" : ""}> 이 임보 지역(${esc(regionLabel(r.region) || "지역 없음")})만</label>` : ""}
-      ${V.tab === "mv" && T.yms.length ? `<select class="mini" data-mvo="ym" title="보는 달">${opts(T.yms, T.ym)}</select><select class="mini" data-mvo="prev" title="견줄 달"><option value="0">단지마다 바로 앞 기록과 비교</option>${opts(T.yms.filter((y) => y < T.ym), T.prev, (y) => AT.ymDot(y) + "와 비교")}</select>
-        <select class="mini" data-mvo="by">${Object.entries(MV_SORT).map(([k, n]) => `<option value="${k}" ${T.opt.by === k ? "selected" : ""}>${n}</option>`).join("")}</select><select class="mini" data-mvo="n">${opts([10, 20, 30], +T.opt.n, (n) => `${n}곳`)}</select>` : ""}
+    const head = op ? opHead(T) : `<div class="row wrap">${V.tab !== "grp" ? `<label class="chk small"><input type="checkbox" id="at-here" ${V.here ? "checked" : ""}> 이 임보 지역(${esc(regionLabel(r.region) || "지역 없음")})만</label>` : ""}
       ${V.tab === "yard" && T.yms.length ? `<select id="at-sel" class="mini">${opts(T.yms, T.ym)}</select>` : ""}
       ${T.keys && T.keys.length ? `<select id="at-sel" class="mini">${T.keys.map((k) => `<option value="${esc(k)}" ${k === T.key ? "selected" : ""}>${esc(regionLabel(k.split("|")[0]))} ${AT.ymDot(k.split("|")[1])}</option>`).join("")}</select>` : ""}
       ${T.boards ? `<select id="at-sel" class="mini">${T.boards.map((n, i) => `<option value="${i}" ${i === T.bi ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>` : ""}</div>`;
     let body, ok = true;
     const empty = (t, m = "") => { ok = false; return `<div class="empty small-empty">${t}${m ? `<br><span class="muted">${m}</span>` : ""}</div>`; };
-    const busyNow = !ready || ["check", "load"].includes(AT.AS.st), place = regionLabel(r.region) || "이 지역";
-    if (V.tab !== "grp" && !d.cloud) body = busyNow ? empty("자료를 받는 중이에요…", "이 기기에서 처음 한 번만 기다리면, 다음부터는 바로 보여요.") : empty("보여 줄 자료가 없어요.", "위의 안내를 확인한 뒤 ↻ 다시 읽기를 눌러 주세요.");
-    else if (T.none) body = empty("이 PC에 시세그룹핑 표가 없어요.", "시세그룹핑은 동기화가 안 돼서, 그룹핑을 만든 <b>그 PC·그 브라우저</b>에서만 가져올 수 있어요.");
+    const busyNow = !(op ? opReady : ready) || ["check", "load"].includes(st().st), place = regionLabel(r.region) || "이 지역";
+    if (op && !r.region) body = empty("임보의 지역을 먼저 골라 주세요.", `<button class="btn btn-small mt" data-reg>📍 지역 고르기</button>`);
+    else if (op && !(OP.OS.region === r.region && OP.OS.data)) body = busyNow ? empty("한판정리 호가를 읽는 중이에요…", `${esc(place)} 자료만 골라서 읽어요.`) : empty("보여 줄 자료가 없어요.", "위의 안내를 확인한 뒤 ↻ 다시 읽기를 눌러 주세요.");
+    else if (op && !T.all) body = empty(`한판정리에 ${esc(place)} 호가가 아직 없어요.`, `단지 아틀라스 › 한판정리에서 ${esc(place)}를 먼저 수집해 주세요. 수집한 뒤 ↻ 다시 읽기를 누르면 나와요.<br><a class="btn btn-small mt" href="../apt-dashboard-pro/" target="_blank" rel="noopener">🏙 단지 아틀라스 열기 ↗</a>`);
+    else if (op && !T.rows.length) body = empty("조건에 맞는 단지가 없어요.", `모두 ${T.all}개 중에서 골라요. 평형·세대수·가격대를 넓혀 보세요.`);
+    else if (V.tab !== "grp" && !op && !d.cloud) body = busyNow ? empty("자료를 받는 중이에요…", "이 기기에서 처음 한 번만 기다리면, 다음부터는 바로 보여요.") : empty("보여 줄 자료가 없어요.", "위의 안내를 확인한 뒤 ↻ 다시 읽기를 눌러 주세요.");
+    else if (!op && T.none) body = empty("이 PC에 시세그룹핑 표가 없어요.", "시세그룹핑은 동기화가 안 돼서, 그룹핑을 만든 <b>그 PC·그 브라우저</b>에서만 가져올 수 있어요.");
     else if (V.tab === "one") { ok = !!(T.text || "").trim(); body = T.keys.length ? `<pre class="at-pre">${esc(T.text || "(이 달은 적은 글이 없어요)")}</pre><p class="muted small">담기를 누르면 고른 슬라이드의 <b>내 글</b> 끝에 붙어요.</p>` : empty(`연결은 됐어요. 다만 ${V.here ? esc(place) + "에 " : ""}적어 둔 원페이지 글이 없어요.`, V.here ? `"이 임보 지역만"을 끄면 다른 지역도 보여요.` : ""); }
-    else if (!T.rows.length) body = empty(V.tab === "mv" && T.yms.length ? "조건에 맞는 단지가 없어요." : `연결은 됐어요. 다만 ${V.here && V.tab !== "grp" ? esc(place) + "에 " : ""}기록해 둔 단지가 없어요.`, V.here && V.tab !== "grp" ? `"이 임보 지역만"을 끄면 다른 지역도 보여요.` : "");
+    else if (!T.rows.length) body = empty(`연결은 됐어요. 다만 ${V.here && V.tab !== "grp" ? esc(place) + "에 " : ""}기록해 둔 단지가 없어요.`, V.here && V.tab !== "grp" ? `"이 임보 지역만"을 끄면 다른 지역도 보여요.` : "");
     else {
+      const ck = op || V.tab === "trk";
       if (V.tab === "trk" && (!V.picked || V.picked.length !== T.rows.length)) V.picked = T.rows.map(() => true);
-      body = `<div class="xwrap at-tbl"><table class="xt"><thead><tr>${V.tab === "trk" ? `<th><input type="checkbox" id="at-all" ${V.picked.every(Boolean) ? "checked" : ""}></th>` : ""}${T.headers.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead>
-        <tbody>${T.rows.map((row, i) => `<tr>${V.tab === "trk" ? `<td><input type="checkbox" data-atp="${i}" ${V.picked[i] ? "checked" : ""}></td>` : ""}${row.map((v, j) => `<td class="${V.tab === "mv" && (j === 5 || j === 6 || j === 8) ? (/^\+/.test(v) ? "up" : /^-/.test(v) ? "down" : "") : ""}">${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
-        <p class="muted small">${T.rows.length}줄 · ${V.tab === "trk" ? "TOP3·저환수원 슬라이드를 고르면 표 대신 후보 줄로 들어가요 · " : ""}${V.tab === "mv" ? "아틀라스 시세트래킹에 달마다 적어 둔 호가로 계산해요 · " : ""}PPT에서는 넘치면 다음 장으로 나눠 나가요.</p>
+      if (op) { V.off = V.off || new Set(); V.picked = T.list.map((x) => !V.off.has(x.id)); }      // 거르기를 바꿔도 뺀 단지는 기억함
+      const col = (v) => (/^\+/.test(v) ? "up" : /^-/.test(v) ? "down" : ""), nOn = ck ? V.picked.filter(Boolean).length : 0;
+      body = `<div class="xwrap at-tbl"><table class="xt"><thead><tr>${ck ? `<th><input type="checkbox" id="at-all" aria-label="모두 고르기" ${V.picked.every(Boolean) ? "checked" : ""}></th>` : ""}${T.headers.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead>
+        <tbody>${T.rows.map((row, i) => `<tr>${ck ? `<td><input type="checkbox" data-atp="${i}" ${V.picked[i] ? "checked" : ""}></td>` : ""}${row.map((v, j) => `<td class="${op && T.hasCol && (j === 6 || j === 7) ? col(v) : ""}">${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+        <p class="muted small">${op ? `<b id="at-n">${nOn}</b>곳 고름 · 조건에 맞는 ${T.total}곳 중 ${T.rows.length}곳 표시${T.none ? ` · 매매 호가가 없는 ${T.none}개는 뺐어요` : ""}${T.hasD ? "" : " · 다음 달에 한 번 더 수집하면 변화 칸이 저절로 생겨요"} · ` : `${T.rows.length}줄 · `}${ck ? "TOP3·저환수원 슬라이드를 고르면 표 대신 후보 줄로 들어가요 · " : ""}PPT에서는 넘치면 다음 장으로 나눠 나가요.</p>
         ${V.tab === "trk" && T.list.some((x) => x.it.zone) ? `<button class="btn btn-small" id="at-zones">🧭 생활권 목록 가져오기</button>` : ""}`;
     }
     $("at-body").innerHTML = head + body;
-    $("at-body").querySelectorAll("[data-atp]").forEach((cb) => cb.onchange = () => { V.picked[+cb.dataset.atp] = cb.checked; });
-    const all = $("at-all"); if (all) all.onchange = () => { V.picked = V.picked.map(() => all.checked); draw(); };
+    $("at-body").querySelectorAll("[data-atp]").forEach((cb) => cb.onchange = () => { const i = +cb.dataset.atp; V.picked[i] = cb.checked; if (op) { cb.checked ? V.off.delete(T.list[i].id) : V.off.add(T.list[i].id); $("at-n").textContent = V.picked.filter(Boolean).length; } });
+    const all = $("at-all"); if (all) all.onchange = () => { V.picked = V.picked.map(() => all.checked); if (op) T.list.forEach((x) => (all.checked ? V.off.delete(x.id) : V.off.add(x.id))); draw(); };
     const hc = $("at-here"); if (hc) hc.onchange = () => { V.here = hc.checked; V.picked = null; V.sel = null; draw(); };
     const sc = $("at-sel"); if (sc) sc.onchange = () => { V.sel = sc.value; draw(); };
-    $("at-body").querySelectorAll("[data-mvo]").forEach((x) => x.onchange = () => { V.sel = { ...T.opt, [x.dataset.mvo]: x.value }; draw(); });
+    $("at-body").querySelectorAll("[data-opo]").forEach((x) => x.onchange = () => { V.op = { ...V.op, [x.dataset.opo]: x.value }; draw(); });
+    root.querySelectorAll("[data-reg]").forEach((b) => b.onclick = () => openRegion(rid, slide ? null : () => openAtlas(rid)));
     const zb = $("at-zones"); if (zb) zb.onclick = async () => {
       const have = new Set((S.reports.get(rid).zones || []).map((z) => (z.name || "").trim())), by = new Map();
       T.list.forEach(({ it, q }) => { const z = (it.zone || "").trim(); if (!z) return; const cur = by.get(z); if (!cur || ((q && q.s) || 0) > ((cur.q && cur.q.s) || 0)) by.set(z, { it, q }); });
@@ -806,19 +854,19 @@ function mountAtlas(root, rid, V, slide = "") {
       let how, note = "";
       try {
         if (V.tab === "one") how = await setSec(rid, k, { text: (s.text ? s.text.replace(/\s*$/, "") + "\n\n" : "") + T.text + `\n(출처: ${T.src})` }, 0);
-        else if (V.tab === "trk" && ROWDEFS[auto]) {
+        else if ((op || V.tab === "trk") && ROWDEFS[auto]) {
           const f = ROWDEFS[auto].field, rows = [...(s[f] || [])], want = T.list.filter((_, i) => V.picked[i]); let left = 0;
-          want.forEach(({ it, q }) => {
-            if (rows.some((x) => x.name === it.name)) return;
+          want.map((x) => (op ? { name: x.it.nm || "", size: String(x.py), price: `${AT.eok(x.s)}/${AT.eok(x.r)}` } : { name: x.it.name, size: String(pyOf(x.it)), price: x.q ? `${AT.eok(x.q.s)}/${AT.eok(x.q.r)}` : "" })).forEach((t) => {
+            if (rows.some((x) => x.name === t.name && (!op || String(x.size) === t.size))) return;
             if (rows.length >= ROWDEFS[auto].max) { left++; return; }
-            rows.push({ name: it.name, size: String(pyOf(it)), price: q ? `${AT.eok(q.s)}/${AT.eok(q.r)}` : "" });
+            rows.push(t);
           });
           if (left) note = ` (자리가 ${ROWDEFS[auto].max}개라 ${left}곳은 뺐어요)`;
           how = await setSec(rid, k, { [f]: rows }, 0);
         } else {
-          const rows = V.tab === "trk" ? T.rows.filter((_, i) => V.picked[i]) : T.rows;
+          const rows = op || V.tab === "trk" ? T.rows.filter((_, i) => V.picked[i]) : T.rows;
           if (!rows.length) return toast("고른 줄이 없어요", true);
-          const res = addItem(rid, k, V.tab === "mv" ? mvItem(T, r) : { kind: "table", title: `아틀라스 — ${T.title}`, headers: T.headers, rows, src: T.src }, 600);
+          const res = addItem(rid, k, op ? opItem(T, r, rows, k) : { kind: "table", title: `아틀라스 — ${T.title}`, headers: T.headers, rows, src: T.src }, 600);
           if (res === "full") return toast("이 임보에 담은 자료가 너무 많아요. 큰 표를 빼거나 새 임보에 담아 주세요", true);
           how = await flush(rid);
         }
@@ -828,15 +876,16 @@ function mountAtlas(root, rid, V, slide = "") {
   };
   const run = () => { try { draw(); } catch (e) { console.warn(e); if ($("at-body")) $("at-body").innerHTML = `<div class="empty small-empty">읽기 실패: ${esc(e.message)}</div>`; } };
   root.querySelectorAll("[data-attab]").forEach((b) => b.onclick = () => {
-    V.tab = b.dataset.attab; V.sel = null; V.picked = null; V.here = V.tab !== "yard";
-    root.querySelectorAll("[data-attab]").forEach((x) => x.classList.toggle("on", x === b)); run();
+    V.tab = b.dataset.attab; if (!slide) S.atTab = V.tab; V.sel = null; V.picked = null; V.here = V.tab !== "yard";
+    root.querySelectorAll("[data-attab]").forEach((x) => x.classList.toggle("on", x === b)); stat(); run(); if (V.tab === "op") startOp();
   });
   // 상태가 바뀔 때마다: 위 한 줄만 고치고, 자료가 정말 바뀌었을 때만 표를 다시 그림 (고르던 것이 풀리지 않게)
-  off = AT.onAtlas(() => { if (!root.isConnected) return off(); stat(); if (AT.AS.v !== drawn) { V.picked = null; run(); } else if (!AT.AS.data) run(); });
+  off = AT.onAtlas(() => { if (!root.isConnected) return off(); stat(); if (ver() !== drawn) { V.picked = null; run(); } else if (!st().data) run(); });
   const swap = () => !atlasOpen();
-  $("at-reload").onclick = async () => { await AT.peek(uid); AT.check(uid, { force: true }); };
-  stat(); if (ready) run();
-  AT.peek(uid).then(() => { ready = true; const p = AT.check(uid, { swap }); stat(); if (AT.AS.v !== drawn || !AT.AS.data) run(); return p; });
+  const startOp = (force) => { if (!r.region) return; OP.peekOp(uid, r.region).then(() => { opReady = true; if (!root.isConnected) return; const p = OP.checkOp(uid, r.region, force ? { force: true } : { swap }); stat(); if (ver() !== drawn || !st().data) run(); return p; }); };
+  $("at-reload").onclick = async () => { if (V.tab === "op") return startOp(true); await AT.peek(uid); AT.check(uid, { force: true }); };
+  stat(); if (V.tab === "op") { run(); startOp(); } else if (ready) run();
+  AT.peek(uid).then(() => { ready = true; const p = AT.check(uid, { swap }); stat(); if (ver() !== drawn || !st().data) run(); return p; });
   return () => off();
 }
 

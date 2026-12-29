@@ -17,11 +17,11 @@ const hasAny = (d) => KEYS.some((k) => d[k] && Object.keys(d[k]).length);
 export const AS = { uid: "", data: null, src: "", at: 0, v: 0, grouping: null, next: null, st: "", done: 0, total: 0, err: null, checked: 0 };
 const subs = new Set();
 export const onAtlas = (fn) => { subs.add(fn); return () => subs.delete(fn); };
-const tell = () => subs.forEach((f) => { try { f(); } catch (e) { console.warn(e); } });
+export const tell = () => subs.forEach((f) => { try { f(); } catch (e) { console.warn(e); } });
 
 // ── ① 이 PC ──
 // 아틀라스 저장소에서 여러 값을 한 번에 읽기. 저장소가 없으면 새로 만들지 않도록 먼저 확인함.
-async function readKv(keys) {
+export async function readKv(keys) {
   const ls = () => Object.fromEntries(keys.map((k) => { try { return [k, localStorage.getItem(k)]; } catch (e) { return [k, null]; } }));
   try {
     if (!indexedDB.databases || !(await indexedDB.databases()).some((d) => d.name === "apt-dashboard")) return ls();
@@ -45,9 +45,9 @@ async function readKv(keys) {
     return got;
   } catch (e) { return ls(); }
 }
-const J = (t) => { try { return t ? JSON.parse(t) : null; } catch (e) { return null; } };
+export const J = (t) => { try { return t ? JSON.parse(t) : null; } catch (e) { return null; } };
 // 이 PC의 아틀라스가 마지막으로 구글과 맞춘 저장본: cfg.seen = "계정/…/…/2:버전|시각" (예전 방식은 "버전|시각")
-function seenOf(cfg) {
+export function seenOf(cfg) {
   const m = /^([^/]+)\/.*\/(2:)?(\d+)\|(.*)$/.exec((cfg && cfg.seen) || "");
   return m ? { uid: m[1], kind: m[2] ? 2 : 1, ver: +m[3] } : null;
 }
@@ -72,7 +72,7 @@ export async function peek(uid) {
 function show(x) { cur = x; AS.src = x.src; AS.at = x.at; if (AS.data && same(AS.data, x.data)) return; AS.data = x.data; AS.v++; }     // 내용이 같으면 화면을 다시 그리지 않게 v 를 그대로
 
 // ── ② 확인 · ③ 받기 ──
-const fail = (code, msg) => Object.assign(new Error(msg), { why: code });
+export const fail = (code, msg) => Object.assign(new Error(msg), { why: code });
 const WHY = {
   offline: "인터넷이 연결되어 있지 않아요.",
   slow: "15초 동안 응답이 없어서 멈췄어요. 인터넷이 느린 것 같아요.",
@@ -80,24 +80,31 @@ const WHY = {
   none: "구글에 올라간 아틀라스 기록이 아직 없어요. 아틀라스 설정에서 자동 동기화를 구글 로그인 방식으로 켜 주세요.",
   quota: "오늘 무료 사용량을 다 썼어요. 내일 다시 해 주세요.",
   busy: "다른 기기가 아틀라스 자료를 올리는 중이에요. 잠시 뒤 다시 읽기를 눌러 주세요.",
+  oldop: "한판정리는 단지 아틀라스를 쓰는 기기에서만 볼 수 있어요 (아틀라스가 예전 저장 방식이에요).",
   changed: "아틀라스의 저장 방식이 바뀐 것 같아요. 임보 스튜디오도 새 방식에 맞춰야 해요 (js/atlas.js)."
 };
 export const whyText = (e) => WHY[e.why] || "아틀라스 자료를 읽지 못했어요: " + (e.message || e);
-function sort(e) {
+export function sortErr(e) {
   if (e.why) return e;
   if (e.code === "permission-denied") return fail("denied", e.message);
   if (e.code === "resource-exhausted") return fail("quota", e.message);
   if (e.code === "unavailable" || navigator.onLine === false) return fail("offline", e.message);
   return e;
 }
-const within = (p, ms = QUIET) => { let t; return Promise.race([p, new Promise((_, bad) => { t = setTimeout(() => bad(fail("slow", "시간 초과")), ms); })]).finally(() => clearTimeout(t)); };
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+export const within = (p, ms = QUIET) => { let t; return Promise.race([p, new Promise((_, bad) => { t = setTimeout(() => bad(fail("slow", "시간 초과")), ms); })]).finally(() => clearTimeout(t)); };
+export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 let parts = { key: "", got: [] };                                // 받다가 끊기면 받은 조각은 남겨 두고 이어 받음
 
-async function head(uid) {
+// 목차 읽기. 방금(1분 안에) 읽었으면 다시 읽지 않음 (한판정리 확인과 같이 씀)
+let last = null;
+export async function head(uid, force = false) {
+  if (!force && last && last.uid === uid && Date.now() - last.t < 60000) return last.h;
+  const h = await readHead(uid); last = { uid, t: Date.now(), h }; return h;
+}
+async function readHead(uid) {
   const get = (id) => within(F.getDocFromServer(F.doc(db, "users", uid, "autosync", id)));
   const a = await get("m2"), m2 = a.exists() ? a.data() : null;
-  if (m2 && !m2.off) { if (!m2.dn) throw fail("changed", ""); return { kind: 2, ver: m2.ver, dv: m2.dv, n: m2.dn, pre: "d", at: Date.parse(m2.savedAt) || 0 }; }
+  if (m2 && !m2.off) { if (!m2.dn) throw fail("changed", ""); return { kind: 2, ver: m2.ver, dv: m2.dv, ov: m2.ov, n: m2.dn, pre: "d", at: Date.parse(m2.savedAt) || 0 }; }
   const b = await get("meta"); if (!b.exists()) throw fail("none", "");
   const m = b.data().prev || b.data();
   if (typeof m.ver !== "number" || !m.n) throw fail("changed", "");
@@ -123,7 +130,7 @@ async function load(uid, h) {
 }
 // 지금 보여 주는 자료가 구글의 것만큼 새것인가 (한판정리만 바뀐 저장이면 다시 받지 않음)
 const upToDate = (h) => cur && cur.kind === h.kind && (cur.src === "here" ? cur.ver >= h.dv && cur.ver <= h.ver : cur.dv === h.dv);
-function same(a, b) {
+export function same(a, b) {
   if (a === b) return true;
   if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
   const ka = Object.keys(a), kb = Object.keys(b);
@@ -139,7 +146,7 @@ export function check(uid, { force = false, swap = () => true } = {}) {
     if (navigator.onLine === false) throw fail("offline", "");
     for (let i = 0; ; i++) {
       try {
-        const h = await head(uid);
+        const h = await head(uid, force || i > 0);
         if (upToDate(h)) { AS.next = null; break; }
         if (AS.next && AS.next.kind === h.kind && AS.next.dv === h.dv) break;
         const x = await load(uid, h);
@@ -150,7 +157,7 @@ export function check(uid, { force = false, swap = () => true } = {}) {
       } catch (e) { if (e.why !== "busy" || i >= 2) throw e; parts = { key: "", got: [] }; await wait(1500); }
     }
     AS.st = "ok"; AS.checked = Date.now();
-  })().catch((e) => { AS.st = "err"; AS.err = sort(e); }).then(() => { job = null; tell(); return AS; });
+  })().catch((e) => { AS.st = "err"; AS.err = sortErr(e); }).then(() => { job = null; tell(); return AS; });
   return job;
 }
 export function takeNext() { if (AS.next) { show(AS.next); AS.next = null; tell(); } }
@@ -168,16 +175,3 @@ export function lastQuote(quotes) {
   return { ym: ms[0], s: q.s ?? null, r: q.r ?? null };
 }
 export const parseId = (id) => { const rest = String(id).slice(6), h = rest.lastIndexOf("#"); return { code: String(id).slice(0, 5), g: h >= 0 ? +rest.slice(h + 1) : null }; };
-// 숫자로 된 달만 (매매 호가가 있는 달), 최근 달부터
-export const quoteMonths = (items) => [...new Set((items || []).flatMap((it) => Object.entries(it.quotes || {}).filter(([, q]) => q && q.s != null).map(([m]) => +m)))].sort((a, b) => b - a);
-// 달마다 쌓인 호가로 변화 계산. ym = 보는 달, prev = 견줄 달 (0이면 그 단지의 바로 앞 기록)
-export function moves(items, ym, prev = 0) {
-  return (items || []).map((it) => {
-    const q = it.quotes || {}, now = q[ym];
-    if (!now || now.s == null) return null;
-    const before = Object.keys(q).map(Number).filter((m) => m < ym && q[m] && q[m].s != null && (!prev || m <= prev)).sort((a, b) => b - a)[0];
-    const was = before ? q[before] : null;
-    const ds = was ? now.s - was.s : null;
-    return { it, s: now.s, r: now.r ?? null, was: was ? { ym: before, s: was.s, r: was.r ?? null } : null, ds, pct: was && was.s ? (ds / was.s) * 100 : null, dr: was && was.r != null && now.r != null ? now.r - was.r : null };
-  }).filter(Boolean);
-}
