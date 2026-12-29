@@ -595,3 +595,30 @@ button.chip.lnkc { cursor: pointer; font-family: inherit; } button.chip.lnkc:hov
   .rp-head { flex-wrap: wrap; } .rp-head .sel { flex-basis: 100%; }
 }
 input[type=checkbox] { color-scheme: dark; accent-color: var(--gold); }
+
+/* ---------- 14단계: 임보작성 — 그림 칸 · 자료함 (2026.12) ---------- */
+.pb-h { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 14px 0 6px; }
+#pbox { margin-bottom: 12px; }
+.pslot2 { border: 1px solid var(--line); border-radius: 10px; padding: 9px; margin-bottom: 8px; background: #0f241e; }
+.pslot2.on { border-color: var(--gold); }
+.pl2 { font-size: 13px; font-weight: 600; margin-bottom: 7px; }
+.pgrid2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 9px; align-items: start; }
+.pfig { margin: 0; border: 1px solid var(--line); border-radius: 10px; padding: 7px; display: flex; flex-direction: column; gap: 6px; background: var(--panel); min-width: 0; }
+.pfig .inp { padding: 5px 8px; font-size: 13px; width: 100%; } .pfig figcaption { font-size: 13px; text-align: center; }
+.pimg { border: 0; padding: 0; background: #fff; border-radius: 7px; height: 120px; display: grid; place-items: center; overflow: hidden; width: 100%; }
+.pimg img { width: 100%; height: 120px; object-fit: contain; display: block; } .pimg .muted { color: #55655f; padding: 0 8px; }
+.pbt { gap: 5px; align-items: center; } .pst { font-size: 12px; color: #F0C27A; } .pst.up { color: var(--muted); } .pst.deny { color: var(--danger); }
+.padd { min-height: 84px; border: 1.5px dashed #3A6457; border-radius: 10px; background: transparent; color: var(--muted); font-size: 14px; } .padd:hover { border-color: var(--gold); color: var(--gold); }
+.pbig { display: block; max-width: 100%; max-height: 76vh; margin: 0 auto; background: #fff; border-radius: 8px; }
+.bx-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; } .bx-h .h0 { margin: 0; }
+.bx-tabs { flex-wrap: wrap; margin-bottom: 10px; }
+#bx-body { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; align-items: stretch; } #bx-body > .btn { align-self: flex-start; }
+#bx .item { padding: 10px; } #bx .item.off { opacity: .7; } #bx .chart { width: 100%; }
+#bx .at-tbl { max-height: 40vh; } #bx .at-body { max-height: none; margin: 0; } #bx .at-to { max-width: 170px; } #bx #at-tabs { flex-wrap: wrap; }
+.bx-f { align-items: center; gap: 6px; } .bx-q { flex: 1 1 120px; padding: 5px 9px; font-size: 13px; }
+#bx-new { width: 100%; resize: vertical; margin: 8px 0; }
+.chip.okc { color: var(--ok); border-color: rgba(143,209,168,.5); }
+button.lnk { background: none; border: 0; padding: 0; color: #9FD0FF; text-decoration: underline; font: inherit; }
+.noitem .btn { margin-left: 6px; }
+@media (min-width: 1001px) { .rp-items { position: sticky; top: 70px; max-height: calc(100vh - 84px); overflow-y: auto; } .rp-toc { top: 70px; max-height: calc(100vh - 84px); } }
+@media (max-width: 700px) { .pgrid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

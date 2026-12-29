@@ -5,14 +5,14 @@ import { esc, matchCard, snippet, highlight } from "./search.js";
 import { todayKST, downloadExcel } from "./backup.js";
 import * as AT from "./atlas.js";
 import { $, S, UI, LS, isOwner, liveCards, byRecent, clone, newId, LOC, TYPES, cardTitle, isStale, KIND_LOC,
-  openModal, closeModal, toast, errText, commit, savedMsg, busy, markDirty, modalOpen } from "./core.js";
+  openModal, closeModal, toast, errText, commit, savedMsg, busy, markDirty, modalOpen, man, forget, fmtDate } from "./core.js";
 import * as R from "./report.js";
 import { repSec, tocOf, allSlides, chapNums, chapLabel, slidePath, slideById, flagsOf, zonesOf, gradeRows, top3All, kwOf, setSec, setRep, flush, itemRows, itemText, itemSrc, itemTitle, itemType,
   soloName, activeRep, setActive, repList, resolveSlide, addItem, isWeak, stripMarks, ROWDEFS, T3_RATE, RATES, ZONE_FIELDS, LIKES, ANAL, AUTO_NAMES, DEFAULT_TPL } from "./report.js";
-import { buildPPT, planPPT, loadPPT, savePPT, picSlots, willExport } from "./ppt.js";
+import { buildPPT, planPPT, loadPPT, savePPT, willExport } from "./ppt.js";
 import { regionSelect, saveCard, inRegion, openCard } from "./cards.js";
-import { gather, GATHER } from "./auto.js";
-import { picsOf, setPic, delPic } from "./localdb.js";
+import { gather, GATHER, barChart } from "./auto.js";
+import * as PX from "./pics.js";
 const localTime = (t) => { const d = new Date(t); return isNaN(d) ? String(t) : d.toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }); };   // 저장된 시각(세계 표준시) → 우리 시각
 
 const markHTML = (t) => esc(t).replace(/==([^=\n]+?)==/g, "<mark>$1</mark>").replace(/!!([^!\n]+?)!!/g, '<b class="redm">$1</b>').replace(/\n/g, "<br>");
@@ -107,15 +107,15 @@ export function viewReport() {
     ${progressHTML(r, pg, nums, k)}
     ${pick ? pickBar(r, pick) : ""}
     <div class="rp-nav"><button class="btn" id="rp-prev" ${i0 > 0 ? "" : "disabled"} aria-label="앞 슬라이드">◀</button><select id="rp-slide" class="inp">${slideOptions(r, k, true)}</select><button class="btn" id="rp-next" ${i0 < slides.length - 1 ? "" : "disabled"} aria-label="다음 슬라이드">▶</button></div>
-    <div class="rp ${fl.grade || fl.auto ? "wide" : ""} ${shut ? "shut" : ""} ${items.length ? "" : "solo"} ${pick ? "picking" : ""}">
+    <div class="rp ${fl.grade || fl.auto ? "wide" : ""} ${shut ? "shut" : ""} ${boxOn(r, cur) ? "" : "solo"} ${pick ? "picking" : ""}">
       <div class="rp-toc" data-sk="toc">${toc.map((ch, ci) => {
         const p = pg.chs[ci], ids = ch.slides.map((x) => x.id), on = pick ? ids.filter((x) => pick.has(x)).length : 0;
         return `<div class="toc-ch">${pick ? `<label><input type="checkbox" data-pkch="${ch.id}" ${on && on === ids.length ? "checked" : ""} ${on && on < ids.length ? "data-half" : ""} aria-label="${esc(ch.name)} 장 전체 고르기"> ${esc(chapLabel(ch, nums))}</label>` : `<span>${esc(chapLabel(ch, nums))}</span>`}<span class="muted">${p.n ? `${p.done}/${p.n}` : ""}</span></div>
           ${ch.slides.map((sl) => `<div class="toc-r">${pick ? `<input type="checkbox" data-pk1="${esc(sl.id)}" ${pick.has(sl.id) ? "checked" : ""} aria-label="${esc(sl.name)} 고르기">` : ""}<button class="toc ${sl.id === k ? "on" : ""}" data-sec="${sl.id}">${stDot(r, sl)}<span class="nm">${esc(sl.name)}</span>${repSec(r, sl.id).items.length ? `<span class="muted" title="담은 자료">🧺${repSec(r, sl.id).items.length}</span>` : ""}</button></div>`).join("")}`;
       }).join("")}</div>
-      ${items.length ? `<div class="rp-items"><h3 class="h0">🧺 담은 자료 <span class="muted">${items.length}</span></h3><div class="list">${items.map((it, idx) => itemHTML(r, it, idx, shut)).join("")}</div></div>` : ""}
+      ${boxOn(r, cur) ? `<div class="rp-items" id="bx">${boxHTML(r, cur, items, shut)}</div>` : ""}
       <div class="rp-write">
-      ${items.length ? "" : `<div class="noitem">🧺 ${cur && cur.blank ? `<b>빈 자리</b> 장표예요. PPT에 점선 틀로 나가요. 사진·표는 PPT에서 직접 채우거나, 내보낼 때 그림을 붙여 주세요.` : `담은 자료가 없어요. ${shut ? "" : LOC[locKey] ? `<a class="lnk" href="#/loc/${locKey}">${LOC[locKey].i} ${esc(LOC[locKey].n)} 탭</a>에서 🧺 담기를 누르거나, 위의 ⚡ 한 번에 담기를 써 보세요.` : "카드의 🧺 담기나 위의 🔗 아틀라스로 모을 수 있어요."}`}</div>`}
+      ${boxOn(r, cur) ? "" : `<div class="noitem">${cur.blank ? `⬜ <b>빈 자리</b> 장표예요. 아래에 그림을 붙이거나, PPT에서 점선 틀에 직접 채워 주세요.` : `🧺 담은 자료 ${items.length}개 <button class="btn btn-small" id="bx-open">📚 자료함 열기</button>`}</div>`}
       <fieldset class="rp-fs" ${shut ? "disabled" : ""}>
         <h3 class="h0">✍ ${esc(slidePath(r, k))}</h3>
         ${crit ? `<details class="hist" data-d="crit"><summary>📌 내 판단 기준 보기</summary><div class="hitem">${esc(crit).replace(/\n/g, "<br>")}</div></details>` : ""}
@@ -127,10 +127,12 @@ export function viewReport() {
           <div class="row"><span class="lbl0">근거</span><input class="inp" id="g-reason" data-f="reason" maxlength="80" placeholder="한 줄 근거 (예: 강남역 35분 · 신분당 환승)" value="${esc(s.reason || "")}"></div></div>` : ""}
         ${autoBox(r, s, fl.auto)}
         ${textBox(r, cur, s, fl)}
+        ${shut ? "" : `<div id="pbox">${picsHTML(r, cur, false)}</div>`}
         <div class="row wrap"><label class="chk"><input type="checkbox" id="rp-done" ${s.done ? "checked" : ""}> ✅ 작성 완료</label>
           <span class="muted small" id="rp-saved">${esc(saveState)}</span>
           ${cur && cur.concl ? `<span class="spacer"></span><button class="btn btn-small" id="rp-thought">💭 생각정리로 저장</button>` : ""}</div>
       </fieldset>
+      ${shut ? `<div id="pbox">${picsHTML(r, cur, true)}</div>` : ""}
       <div class="rp-one"><button class="btn btn-small" id="rp-one">⬇ 이 장표만 PPT로</button><span class="muted small">표지·목차 없이 “${esc(soloName(cur.ch, cur) ? chapLabel(cur.ch, nums) : cur.name)}” 장표만 받아요</span></div>
       </div>
     </div>`;
@@ -154,6 +156,122 @@ function progressHTML(r, pg, nums, k) {
       <span class="pgb-lg">${R.STATES.map(([s, n]) => `<span><i class="st st-${s}"></i>${n} ${pg.all[s]}</span>`).join("")}</span>
       <span class="muted">${esc(regionLabel(r.region) || "지역 없음")} · ${esc(r.ym || "")}</span></div>
     <div class="pgb-ch">${pg.chs.filter((c) => c.n).map((c) => `<button class="pchip ${c.done === c.n ? "full" : c.started ? "half" : ""} ${c.ch.slides.some((x) => x.id === k) ? "here" : ""}" data-pgo="${esc(c.next)}" title="${c.done === c.n ? "모두 완료했어요" : "누르면 이 장에서 아직 안 끝난 장표로 가요"}">${c.done === c.n ? "✓ " : ""}${esc(chapLabel(c.ch, nums))} <b>${c.done}/${c.n}</b></button>`).join("")}</div></div>`;
+}
+
+// ───────── 📚 자료함 (다른 탭에 가지 않고 담기) ─────────
+// 담은 자료 · 자동 자료(인구·직장·학군·공급) · 내 카드(호재·질문·생각 …) · 아틀라스. 늘 이 임보의 지역으로 보여 줌
+const BOX = "imbo.box", AT_OF = { grade: "land", top10: "mv", price_list: "trk", in_low: "trk", btw_low: "trk", top3: "trk", front_top3: "trk", jeohwan: "trk", front_list: "yard", front_onepage: "one", grouping: "grp" };
+let BX = { rid: "", k: "", tab: "" }, AV = null, boxOff = null;
+const autoKeys = (r, k) => GATHER.filter((g) => resolveSlide(r, g[2], true) === k).map((g) => g[0]);
+const boxOn = (r, cur) => LS.get(BOX) !== "0" && !!cur && (!cur.blank || repSec(r, cur.id).items.length > 0);
+function boxTab(r, cur, items) {
+  if (BX.rid !== r.id || BX.k !== cur.id) {      // 장표를 옮기면 맞는 메뉴를 새로 고름
+    const tab = items.length ? "got" : r.closed ? "got" : AT_OF[cur.id] ? "atlas" : autoKeys(r, cur.id).length ? "auto" : "card";
+    BX = { rid: r.id, k: cur.id, tab, all: false, q: "", allAuto: false }; AV = null;
+  }
+  return r.closed ? "got" : BX.tab;
+}
+function boxHTML(r, cur, items, shut) {
+  const tab = boxTab(r, cur, items), T = [["got", `🧺 담은 자료 ${items.length}`], ...(shut ? [] : [["auto", "📊 자동 자료"], ["card", "🗂 내 카드"], ["atlas", "🔗 아틀라스"]])];
+  return `<div class="bx-h"><h3 class="h0">📚 자료함 <span class="muted small">${esc(regionLabel(r.region) || "지역 없음")}</span></h3><button class="btn btn-small" id="bx-close" title="자료함을 접고 글칸을 넓혀요">접기 ✕</button></div>
+    <div class="pills nomb bx-tabs" role="tablist">${T.map(([k, n]) => `<button class="pill sm ${k === tab ? "on" : ""}" role="tab" aria-selected="${k === tab}" data-bxt="${k}">${n}</button>`).join("")}</div>
+    <div id="bx-body">${tab === "got" ? (items.length ? `<div class="list">${items.map((it, idx) => itemHTML(r, it, idx, shut)).join("")}</div>` : `<div class="empty small-empty">아직 담은 자료가 없어요.${shut ? "" : `<br><span class="muted">위의 메뉴에서 골라 담아 주세요.</span>`}</div>`) : tab === "atlas" ? atlasShell((AV && AV.tab) || AT_OF[cur.id] || "trk", true) : tab === "card" ? cardBoxHTML(r, cur) : `<div class="muted">자료를 모으는 중…</div>`}</div>`;
+}
+// 자동 자료
+const AU = { key: "", list: null };
+async function drawAuto(rid, cur) {
+  const el = $("bx-body"), r = S.reports.get(rid), k = cur.id, mine = autoKeys(r, k), loc = R.LOC_OF_SLIDE[k] || k;
+  if (!r.region) { el.innerHTML = `<div class="empty small-empty">임보의 지역을 먼저 골라 주세요.<br><button class="btn btn-small mt" id="bx-reg">✏ 지역 고르기</button></div>`; $("bx-reg").onclick = () => openRepInfo(rid); return; }
+  const keys = BX.allAuto || !mine.length ? (BX.allAuto ? null : []) : mine;
+  const map = ["traffic", "env"].includes(loc) ? `<div class="note small">🗺 ${esc(LOC[loc].n)} 지도 자료는 넓은 화면이 필요해서 <button class="lnk" data-goloc="${loc}">${LOC[loc].i} ${esc(LOC[loc].n)} 탭</button>에서 담아요. 임보작성으로 돌아오면 이 장표가 그대로 열려요.</div>` : "";
+  const foot = BX.allAuto ? "" : `<button class="btn btn-small" id="bx-all">${mine.length ? "다른 자동 자료도 보기" : "이 지역의 자동 자료 모두 보기"}</button>`;
+  const paint = (list) => {
+    const has = (it) => repSec(S.reports.get(rid), k).items.some((x) => x.auto === it.auto);
+    const order = list.filter((g) => mine.includes(g.key)).concat(list.filter((g) => !mine.includes(g.key)));
+    el.innerHTML = `${map}${!list.length && !map ? `<div class="empty small-empty">이 장표에 맞는 자동 자료는 없어요.<br><span class="muted">🗂 내 카드나 🔗 아틀라스에서 골라 보세요.</span></div>` : ""}<div class="list">${order.map((g, i) => g.item ? `<div class="item rpi"><div class="main"><div class="ttl">${esc(g.label)}</div>
+        ${g.item.chart ? barChart(g.item.chart.labels, g.item.chart.values, { sm: true, zoom: ["pop", "hh"].includes(g.key), ref: g.item.chart.ref, refLabel: "적정 수요", fmt: g.item.chart.fmt ? (v) => v.toFixed(1) : man, marks: g.item.chart.cmp && g.item.chart.cmp.values }) + (g.item.chart.cmp ? `<div class="muted small">파란 선 = ${esc(g.item.chart.cmp.name)}</div>` : "") + `<div class="sn">${esc((g.item.text || "").slice(0, 160))}</div>`
+          : `<div class="xwrap small"><table class="xt"><thead><tr>${g.item.headers.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${g.item.rows.slice(0, 5).map((row) => `<tr>${row.map((v) => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>${g.item.rows.length > 5 ? `<div class="muted small">모두 ${g.item.rows.length}줄</div>` : ""}`}
+        <div class="muted small">출처: ${esc(g.item.src || "")}</div><div class="row">${has(g.item) ? `<span class="chip okc">✓ 담음</span><button class="btn btn-small" data-ga1="${i}">↻ 새 값으로</button>` : `<button class="btn btn-small btn-gold-s" data-ga1="${i}">🧺 이 장표에 담기</button>`}</div></div></div>`
+        : `<div class="item rpi off"><div class="main"><div class="ttl">${esc(g.label)}</div><div class="muted small">이 지역 자료가 아직 없어요. 자동 수집이 끝나면 여기에 나와요.</div></div></div>`).join("")}</div>${foot}`;
+    el.querySelectorAll("[data-ga1]").forEach((b) => b.onclick = () => take(rid, k, order[+b.dataset.ga1].item));
+    el.querySelectorAll("[data-goloc]").forEach((b) => b.onclick = () => goLoc(rid, b.dataset.goloc));
+    const al = $("bx-all"); if (al) al.onclick = () => { BX.allAuto = true; drawAuto(rid, cur); };
+  };
+  if (keys && !keys.length) return paint([]);
+  const id = `${r.region}|${keys ? keys.join() : "*"}`;
+  if (AU.key === id && AU.list) paint(AU.list); else el.innerHTML = `<div class="muted">자료를 모으는 중… (처음엔 몇 초 걸려요)</div>`;
+  const list = await gather(r.region, keys); AU.key = id; const first = !AU.list || JSON.stringify(AU.list) !== JSON.stringify(list); AU.list = list;
+  if (first && el.isConnected && BX.k === k && BX.tab === "auto") paint(list); else if (el.isConnected && !el.querySelector(".list")) paint(list);
+}
+const goLoc = (rid, loc) => { const r = S.reports.get(rid); if (r.region) { S.region = r.region; LS.set("imbo.region", r.region); } location.hash = "#/loc/" + loc; };
+// 담기 하나 (자동 자료 · 카드)
+function take(rid, k, item) {
+  const res = addItem(rid, k, item, 0);
+  if (res === "full") return toast("이 임보에 담은 자료가 너무 많아요. 큰 표를 빼거나 새 임보에 담아 주세요", true);
+  toast(res === "dup" ? "이미 담겨 있어요" : res === "updated" ? "↻ 새 값으로 바꿨어요" : `🧺 ${slidePath(S.reports.get(rid), k)} 에 담았어요`); UI.render();
+}
+// 내 카드
+const fitCard = (r, c, k) => { const loc = R.LOC_OF_SLIDE[k] || k; return resolveSlide(r, R.defaultSec(c), true) === k || (c.type !== "hojae" && (c.locs || []).includes(loc)); };
+function cardList(r, k) {
+  const near = (c) => !r.region || inRegion(c, r.region) || c.region === "ALL" || (!c.region && !(c.regions || []).length);
+  const q = BX.q.trim().split(/\s+/).filter(Boolean), all = liveCards().filter((c) => c.type !== "excel" && near(c)).sort(byRecent);
+  const fit = all.filter((c) => fitCard(r, c, k)), base = BX.all || q.length ? all : fit;
+  return { fit: fit.length, all: all.length, list: q.length ? base.filter((c) => { const t = `${cardTitle(c)} ${c.body || ""} ${(c.answers || []).map((a) => a.text).join(" ")}`.toLowerCase(); return q.every((w) => t.includes(w.toLowerCase())); }) : base };
+}
+const cardRows = (r, k) => {
+  const { list, fit, all } = cardList(r, k), have = new Set(repSec(r, k).items.filter((x) => x.kind === "card").map((x) => x.id));
+  return `${list.length ? `<div class="list">${list.slice(0, 40).map((c) => `<div class="item rpi"><div class="ic">${(TYPES[c.type] || TYPES.memo)[0]}</div><div class="main"><div class="ttl">${isWeak(c) ? `<span class="chip warnc">참고</span> ` : ""}${esc(cardTitle(c))}</div>
+      <div class="sn">${esc(String(c.type === "hojae" ? `${c.stage || ""}${c.planNow ? ` · 예정 ${c.planNow}` : ""}${c.body ? " · " + c.body : ""}` : (c.body && c.body !== cardTitle(c) ? c.body : ((c.answers || []).find((a) => a.text) || {}).text) || "").slice(0, 120))}</div>
+      <div class="row wrap">${have.has(c.id) ? `<span class="chip okc">✓ 담음</span>` : `<button class="btn btn-small btn-gold-s" data-ct="${c.id}">🧺 담기</button>`}<button class="btn btn-small" data-copen="${c.id}">열기</button><span class="muted small">${esc(fmtDate(c.updatedAt || c.createdAt || 0))}</span></div></div></div>`).join("")}</div>${list.length > 40 ? `<div class="muted small">앞의 40개만 보여요. 찾기를 써 보세요.</div>` : ""}`
+    : `<div class="empty small-empty">${BX.q.trim() ? "찾는 카드가 없어요." : "이 장표에 맞는 카드가 없어요."}${!BX.all && !BX.q.trim() && all > fit ? `<br><span class="muted">“이 지역 전체”를 누르면 ${all}개를 볼 수 있어요.</span>` : ""}</div>`}`;
+};
+const NEWT = ["memo", "question", "lecture", "thought"];
+function newType(k) { return k === "tutor" ? "question" : k === "decision" ? "thought" : "memo"; }
+function cardBoxHTML(r, cur) {
+  const k = cur.id, { fit, all } = cardList(r, k), ho = /^hojae/.test(k), nk = `bx:new:${r.id}:${k}`, on = BX.type || newType(k);
+  return `<details class="memo" data-d="bxnew-${esc(k)}"><summary>＋ 새로 써서 바로 담기</summary>
+      <div class="pills nomb">${NEWT.map((t) => `<button type="button" class="pill sm ${t === on ? "on" : ""}" data-nt="${t}">${TYPES[t].join(" ")}</button>`).join("")}</div>
+      <textarea id="bx-new" class="inp" rows="4" data-keep="${esc(nk)}" placeholder="첫 줄이 제목이 돼요"></textarea>
+      <div class="row"><button class="btn btn-small btn-gold-s" id="bx-save">저장하고 담기</button><span class="muted small">다른 탭의 내 카드에도 함께 남아요</span></div></details>
+    ${ho ? `<button class="btn btn-small" id="bx-ho">🚀 호재 새로 쓰기</button>` : ""}
+    <div class="row wrap bx-f"><button class="pill sm ${BX.all ? "" : "on"}" data-cs="0">이 장표에 맞는 것 ${fit}</button><button class="pill sm ${BX.all ? "on" : ""}" data-cs="1">이 지역 전체 ${all}</button>
+      <input class="inp bx-q" id="bx-q" type="search" placeholder="카드 찾기" value="${esc(BX.q)}"></div>
+    <div id="bx-cards">${cardRows(r, k)}</div>`;
+}
+async function newCard(rid, k) {
+  const text = $("bx-new").value.trim(), type = BX.type || newType(k), r = S.reports.get(rid), loc = R.LOC_OF_SLIDE[k] || k;
+  if (!text) return toast("내용을 적어 주세요", true);
+  const [a, ...rest] = text.split("\n"), body = rest.join("\n").trim(), now = Date.now(), ref = F.doc(F.collection(db, "imbo_cards"));
+  const c = { type, title: a.trim().slice(0, 120), body: a.trim().length > 120 ? text : body, locs: LOC[loc] ? [loc] : [], region: r.region || "", free: [], private: false, ...(type === "question" ? { answers: [], status: "open" } : {}), deleted: false, deletedAt: null, createdAt: now, updatedAt: now };
+  try {
+    const how = await commit(() => F.setDoc(ref, c)); S.cards.set(ref.id, { id: ref.id, ...c });
+    addItem(rid, k, { kind: "card", id: ref.id, title: cardTitle(c) }, 0); forget(`bx:new:${rid}:${k}`); if ($("bx-new")) $("bx-new").value = "";
+    toast(savedMsg(how, "🧺 카드로 저장하고 담았어요")); UI.render();
+  } catch (e) { toast("저장 실패: " + errText(e), true); }
+}
+function bindBox(rid, cur) {
+  if (boxOff) { boxOff(); boxOff = null; }
+  const op = $("bx-open"); if (op) op.onclick = () => { LS.set(BOX, "1"); UI.render(); };
+  if (!$("bx")) return;
+  const k = cur.id, r = S.reports.get(rid);
+  $("bx-close").onclick = () => { LS.set(BOX, "0"); UI.render(); };
+  $("bx").querySelectorAll("[data-bxt]").forEach((b) => b.onclick = () => { BX.tab = b.dataset.bxt; UI.render(); });
+  if (r.closed || BX.tab === "got") return;
+  if (BX.tab === "auto") drawAuto(rid, cur).catch((e) => { console.warn(e); const el = $("bx-body"); if (el) el.innerHTML = `<div class="empty small-empty">자료를 모으지 못했어요: ${esc(errText(e))}</div>`; });
+  if (BX.tab === "atlas") { if (!AV) { const t = AT_OF[k] || "trk"; AV = { tab: t, here: t !== "yard", sel: null, picked: null }; } boxOff = mountAtlas($("bx"), rid, AV, k); }
+  if (BX.tab === "card") {
+    const rows = () => { const el = $("bx-cards"); el.innerHTML = cardRows(S.reports.get(rid), k); act(); };
+    const act = () => {
+      $("bx-cards").querySelectorAll("[data-ct]").forEach((b) => b.onclick = () => { const c = S.cards.get(b.dataset.ct); take(rid, k, { kind: "card", id: c.id, title: cardTitle(c), ...(isWeak(c) ? { ref: true } : {}) }); });
+      $("bx-cards").querySelectorAll("[data-copen]").forEach((b) => b.onclick = () => openCard(S.cards.get(b.dataset.copen)));
+    };
+    act();
+    $("bx-q").oninput = (e) => { BX.q = e.target.value; rows(); };
+    $("bx").querySelectorAll("[data-cs]").forEach((b) => b.onclick = () => { BX.all = b.dataset.cs === "1"; UI.render(); });
+    $("bx").querySelectorAll("[data-nt]").forEach((b) => b.onclick = () => { BX.type = b.dataset.nt; $("bx").querySelectorAll("[data-nt]").forEach((x) => x.classList.toggle("on", x === b)); });
+    $("bx-save").onclick = () => busy($("bx-save"), "저장 중…", () => newCard(rid, k));
+    const ho = $("bx-ho"); if (ho) ho.onclick = () => UI.openHojae(null, { regions: r.region ? [r.region] : [], kind: k === "hojae_env" ? "env" : "traffic" });
+  }
 }
 
 // ───────── ☑ 장표 골라 받기 ─────────
@@ -210,7 +328,8 @@ export function bindReport() {
   $("rp-slide").onchange = (e) => { const v = e.target.value; e.target.blur(); go(v, true); };
   $("rp-prev").onclick = () => go(ids[at - 1], true); $("rp-next").onclick = () => go(ids[at + 1], true);
   $("rp-edit").onclick = () => openRepInfo(rid);
-  $("rp-ppt").onclick = () => openPicPicker(rid);
+  $("rp-ppt").onclick = () => openExport(rid);
+  bindBox(rid, cur); bindPics(rid, cur); preparePics(rid);
   c.querySelectorAll("[data-pgo]").forEach((b) => b.onclick = () => go(b.dataset.pgo, true));
   $("rp-one").onclick = () => exportSome(rid, new Set([k]), $("rp-one"));
   $("rp-pick").onclick = () => { PK = pickOf(now()) ? null : { rid, ids: new Set() }; UI.render(); };
@@ -618,16 +737,22 @@ function atlasStat() {
   if (A.st === "err") return line("bad", `⚠ ${esc(AT.whyText(A.err))}${A.data ? `<br><span class="muted">아래 표는 ${from}${when}</span>` : ""}`);
   return A.st === "ok" ? line("ok", `✅ 최신이에요 <span class="muted">${from}${when}</span>`) : line("", `${from}${when}`);
 }
-function openAtlas(rid) {
-  const r = S.reports.get(rid), uid = S.user.uid;
-  let tab = S.atTab || "trk", onlyHere = tab !== "yard", sel = null, picked = null, drawn = -1, ready = false, off = null;
-  openModal(`<div class="sheet-h">🔗 단지 아틀라스에서 가져오기<button class="x" data-close>✕</button></div>
-    <p class="muted small">아틀라스 자료는 <b>읽기만</b> 해요 (아틀라스 쪽은 바뀌지 않아요). 가져온 표·글은 이 임보에 복사돼요.</p>
-    <div id="at-stat"></div>
-    <div class="pills nomb" id="at-tabs">${AT_TABS.map(([k, n]) => `<button class="pill ${k === tab ? "on" : ""}" data-attab="${k}">${n}</button>`).join("")}</div>
+const atlasShell = (tab, box) => `<div id="at-stat"></div>
+    <div class="pills nomb" id="at-tabs">${AT_TABS.map(([k, n]) => `<button class="pill ${box ? "sm" : ""} ${k === tab ? "on" : ""}" data-attab="${k}">${n}</button>`).join("")}</div>
     <div id="at-body" class="at-body"><div class="empty small-empty">불러오는 중…</div></div>
-    <div class="sheet-f wrap"><button class="btn btn-small" id="at-reload">↻ 다시 읽기</button><span class="spacer"></span>
-      <select id="at-to" class="inp at-to"></select><button class="btn btn-gold-s" id="at-go" disabled>🧺 담기</button></div>`, { onClose: () => { if (off) off(); } });
+    <div class="${box ? "row wrap" : "sheet-f wrap"}"><button class="btn btn-small" id="at-reload">↻ 다시 읽기</button><span class="spacer"></span>
+      <select id="at-to" class="inp at-to"></select><button class="btn btn-gold-s ${box ? "btn-small" : ""}" id="at-go" disabled>🧺 담기</button></div>`;
+function openAtlas(rid) {
+  const V = { tab: S.atTab || "trk", sel: null, picked: null }; V.here = V.tab !== "yard";
+  let off = null;
+  openModal(`<div class="sheet-h">🔗 단지 아틀라스에서 가져오기<button class="x" data-close>✕</button></div>
+    <p class="muted small">아틀라스 자료는 <b>읽기만</b> 해요 (아틀라스 쪽은 바뀌지 않아요). 가져온 표·글은 이 임보에 복사돼요.</p>${atlasShell(V.tab)}`, { onClose: () => { if (off) off(); } });
+  off = mountAtlas($("sheet"), rid, V);
+}
+// root 안에 아틀라스 화면을 붙임. V = { tab, here, sel, picked } 는 다시 그려도 이어짐. slide: 자료함이면 지금 장표
+function mountAtlas(root, rid, V, slide = "") {
+  const r = S.reports.get(rid), uid = S.user.uid, $ = (id) => root.querySelector("#" + id);
+  let drawn = -1, ready = !!AT.AS.data, off = null;
   const opts = (l, cur, f = AT.ymDot) => l.map((y) => `<option value="${y}" ${y === cur ? "selected" : ""}>${f(y)}</option>`).join("");
   const stat = () => {
     if (!$("at-stat")) return;
@@ -638,35 +763,35 @@ function openAtlas(rid) {
   const draw = () => {
     if (!$("at-body")) return;
     const d = atNow(); drawn = AT.AS.v;
-    const T = atlasTable(tab, d, r, onlyHere, sel);
-    const tgt = $("at-to"), keep = tgt.dataset.tab === tab ? tgt.value : "";
-    tgt.innerHTML = slideOptions(r, keep || resolveSlide(r, AT_HINT[tab])); tgt.dataset.tab = tab;
-    const head = `<div class="row wrap">${tab !== "grp" ? `<label class="chk small"><input type="checkbox" id="at-here" ${onlyHere ? "checked" : ""}> 이 임보 지역(${esc(regionLabel(r.region) || "지역 없음")})만</label>` : ""}
-      ${tab === "mv" && T.yms.length ? `<select class="mini" data-mvo="ym" title="보는 달">${opts(T.yms, T.ym)}</select><select class="mini" data-mvo="prev" title="견줄 달"><option value="0">단지마다 바로 앞 기록과 비교</option>${opts(T.yms.filter((y) => y < T.ym), T.prev, (y) => AT.ymDot(y) + "와 비교")}</select>
+    const T = atlasTable(V.tab, d, r, V.here, V.sel);
+    const tgt = $("at-to"), keep = tgt.dataset.tab === V.tab ? tgt.value : "";
+    tgt.innerHTML = slideOptions(r, keep || slide || resolveSlide(r, AT_HINT[V.tab])); tgt.dataset.tab = V.tab;
+    const head = `<div class="row wrap">${V.tab !== "grp" ? `<label class="chk small"><input type="checkbox" id="at-here" ${V.here ? "checked" : ""}> 이 임보 지역(${esc(regionLabel(r.region) || "지역 없음")})만</label>` : ""}
+      ${V.tab === "mv" && T.yms.length ? `<select class="mini" data-mvo="ym" title="보는 달">${opts(T.yms, T.ym)}</select><select class="mini" data-mvo="prev" title="견줄 달"><option value="0">단지마다 바로 앞 기록과 비교</option>${opts(T.yms.filter((y) => y < T.ym), T.prev, (y) => AT.ymDot(y) + "와 비교")}</select>
         <select class="mini" data-mvo="by">${Object.entries(MV_SORT).map(([k, n]) => `<option value="${k}" ${T.opt.by === k ? "selected" : ""}>${n}</option>`).join("")}</select><select class="mini" data-mvo="n">${opts([10, 20, 30], +T.opt.n, (n) => `${n}곳`)}</select>` : ""}
-      ${tab === "yard" && T.yms.length ? `<select id="at-sel" class="mini">${opts(T.yms, T.ym)}</select>` : ""}
+      ${V.tab === "yard" && T.yms.length ? `<select id="at-sel" class="mini">${opts(T.yms, T.ym)}</select>` : ""}
       ${T.keys && T.keys.length ? `<select id="at-sel" class="mini">${T.keys.map((k) => `<option value="${esc(k)}" ${k === T.key ? "selected" : ""}>${esc(regionLabel(k.split("|")[0]))} ${AT.ymDot(k.split("|")[1])}</option>`).join("")}</select>` : ""}
       ${T.boards ? `<select id="at-sel" class="mini">${T.boards.map((n, i) => `<option value="${i}" ${i === T.bi ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>` : ""}</div>`;
     let body, ok = true;
     const empty = (t, m = "") => { ok = false; return `<div class="empty small-empty">${t}${m ? `<br><span class="muted">${m}</span>` : ""}</div>`; };
     const busyNow = !ready || ["check", "load"].includes(AT.AS.st), place = regionLabel(r.region) || "이 지역";
-    if (tab !== "grp" && !d.cloud) body = busyNow ? empty("자료를 받는 중이에요…", "이 기기에서 처음 한 번만 기다리면, 다음부터는 바로 보여요.") : empty("보여 줄 자료가 없어요.", "위의 안내를 확인한 뒤 ↻ 다시 읽기를 눌러 주세요.");
+    if (V.tab !== "grp" && !d.cloud) body = busyNow ? empty("자료를 받는 중이에요…", "이 기기에서 처음 한 번만 기다리면, 다음부터는 바로 보여요.") : empty("보여 줄 자료가 없어요.", "위의 안내를 확인한 뒤 ↻ 다시 읽기를 눌러 주세요.");
     else if (T.none) body = empty("이 PC에 시세그룹핑 표가 없어요.", "시세그룹핑은 동기화가 안 돼서, 그룹핑을 만든 <b>그 PC·그 브라우저</b>에서만 가져올 수 있어요.");
-    else if (tab === "one") { ok = !!(T.text || "").trim(); body = T.keys.length ? `<pre class="at-pre">${esc(T.text || "(이 달은 적은 글이 없어요)")}</pre><p class="muted small">담기를 누르면 고른 슬라이드의 <b>내 글</b> 끝에 붙어요.</p>` : empty(`연결은 됐어요. 다만 ${onlyHere ? esc(place) + "에 " : ""}적어 둔 원페이지 글이 없어요.`, onlyHere ? `"이 임보 지역만"을 끄면 다른 지역도 보여요.` : ""); }
-    else if (!T.rows.length) body = empty(tab === "mv" && T.yms.length ? "조건에 맞는 단지가 없어요." : `연결은 됐어요. 다만 ${onlyHere && tab !== "grp" ? esc(place) + "에 " : ""}기록해 둔 단지가 없어요.`, onlyHere && tab !== "grp" ? `"이 임보 지역만"을 끄면 다른 지역도 보여요.` : "");
+    else if (V.tab === "one") { ok = !!(T.text || "").trim(); body = T.keys.length ? `<pre class="at-pre">${esc(T.text || "(이 달은 적은 글이 없어요)")}</pre><p class="muted small">담기를 누르면 고른 슬라이드의 <b>내 글</b> 끝에 붙어요.</p>` : empty(`연결은 됐어요. 다만 ${V.here ? esc(place) + "에 " : ""}적어 둔 원페이지 글이 없어요.`, V.here ? `"이 임보 지역만"을 끄면 다른 지역도 보여요.` : ""); }
+    else if (!T.rows.length) body = empty(V.tab === "mv" && T.yms.length ? "조건에 맞는 단지가 없어요." : `연결은 됐어요. 다만 ${V.here && V.tab !== "grp" ? esc(place) + "에 " : ""}기록해 둔 단지가 없어요.`, V.here && V.tab !== "grp" ? `"이 임보 지역만"을 끄면 다른 지역도 보여요.` : "");
     else {
-      if (tab === "trk" && (!picked || picked.length !== T.rows.length)) picked = T.rows.map(() => true);
-      body = `<div class="xwrap at-tbl"><table class="xt"><thead><tr>${tab === "trk" ? `<th><input type="checkbox" id="at-all" ${picked.every(Boolean) ? "checked" : ""}></th>` : ""}${T.headers.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead>
-        <tbody>${T.rows.map((row, i) => `<tr>${tab === "trk" ? `<td><input type="checkbox" data-atp="${i}" ${picked[i] ? "checked" : ""}></td>` : ""}${row.map((v, j) => `<td class="${tab === "mv" && (j === 5 || j === 6 || j === 8) ? (/^\+/.test(v) ? "up" : /^-/.test(v) ? "down" : "") : ""}">${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
-        <p class="muted small">${T.rows.length}줄 · ${tab === "trk" ? "TOP3·저환수원 슬라이드를 고르면 표 대신 후보 줄로 들어가요 · " : ""}${tab === "mv" ? "아틀라스 시세트래킹에 달마다 적어 둔 호가로 계산해요 · " : ""}PPT에서는 넘치면 다음 장으로 나눠 나가요.</p>
-        ${tab === "trk" && T.list.some((x) => x.it.zone) ? `<button class="btn btn-small" id="at-zones">🧭 생활권 목록 가져오기</button>` : ""}`;
+      if (V.tab === "trk" && (!V.picked || V.picked.length !== T.rows.length)) V.picked = T.rows.map(() => true);
+      body = `<div class="xwrap at-tbl"><table class="xt"><thead><tr>${V.tab === "trk" ? `<th><input type="checkbox" id="at-all" ${V.picked.every(Boolean) ? "checked" : ""}></th>` : ""}${T.headers.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead>
+        <tbody>${T.rows.map((row, i) => `<tr>${V.tab === "trk" ? `<td><input type="checkbox" data-atp="${i}" ${V.picked[i] ? "checked" : ""}></td>` : ""}${row.map((v, j) => `<td class="${V.tab === "mv" && (j === 5 || j === 6 || j === 8) ? (/^\+/.test(v) ? "up" : /^-/.test(v) ? "down" : "") : ""}">${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+        <p class="muted small">${T.rows.length}줄 · ${V.tab === "trk" ? "TOP3·저환수원 슬라이드를 고르면 표 대신 후보 줄로 들어가요 · " : ""}${V.tab === "mv" ? "아틀라스 시세트래킹에 달마다 적어 둔 호가로 계산해요 · " : ""}PPT에서는 넘치면 다음 장으로 나눠 나가요.</p>
+        ${V.tab === "trk" && T.list.some((x) => x.it.zone) ? `<button class="btn btn-small" id="at-zones">🧭 생활권 목록 가져오기</button>` : ""}`;
     }
     $("at-body").innerHTML = head + body;
-    $("at-body").querySelectorAll("[data-atp]").forEach((cb) => cb.onchange = () => { picked[+cb.dataset.atp] = cb.checked; });
-    const all = $("at-all"); if (all) all.onchange = () => { picked = picked.map(() => all.checked); draw(); };
-    const hc = $("at-here"); if (hc) hc.onchange = () => { onlyHere = hc.checked; picked = null; sel = null; draw(); };
-    const sc = $("at-sel"); if (sc) sc.onchange = () => { sel = sc.value; draw(); };
-    $("at-body").querySelectorAll("[data-mvo]").forEach((x) => x.onchange = () => { sel = { ...T.opt, [x.dataset.mvo]: x.value }; draw(); });
+    $("at-body").querySelectorAll("[data-atp]").forEach((cb) => cb.onchange = () => { V.picked[+cb.dataset.atp] = cb.checked; });
+    const all = $("at-all"); if (all) all.onchange = () => { V.picked = V.picked.map(() => all.checked); draw(); };
+    const hc = $("at-here"); if (hc) hc.onchange = () => { V.here = hc.checked; V.picked = null; V.sel = null; draw(); };
+    const sc = $("at-sel"); if (sc) sc.onchange = () => { V.sel = sc.value; draw(); };
+    $("at-body").querySelectorAll("[data-mvo]").forEach((x) => x.onchange = () => { V.sel = { ...T.opt, [x.dataset.mvo]: x.value }; draw(); });
     const zb = $("at-zones"); if (zb) zb.onclick = async () => {
       const have = new Set((S.reports.get(rid).zones || []).map((z) => (z.name || "").trim())), by = new Map();
       T.list.forEach(({ it, q }) => { const z = (it.zone || "").trim(); if (!z) return; const cur = by.get(z); if (!cur || ((q && q.s) || 0) > ((cur.q && cur.q.s) || 0)) by.set(z, { it, q }); });
@@ -680,9 +805,9 @@ function openAtlas(rid) {
       const cur = S.reports.get(rid), s = repSec(cur, k), sl = slideById(cur, k), auto = sl ? flagsOf(sl).auto : "";
       let how, note = "";
       try {
-        if (tab === "one") how = await setSec(rid, k, { text: (s.text ? s.text.replace(/\s*$/, "") + "\n\n" : "") + T.text + `\n(출처: ${T.src})` }, 0);
-        else if (tab === "trk" && ROWDEFS[auto]) {
-          const f = ROWDEFS[auto].field, rows = [...(s[f] || [])], want = T.list.filter((_, i) => picked[i]); let left = 0;
+        if (V.tab === "one") how = await setSec(rid, k, { text: (s.text ? s.text.replace(/\s*$/, "") + "\n\n" : "") + T.text + `\n(출처: ${T.src})` }, 0);
+        else if (V.tab === "trk" && ROWDEFS[auto]) {
+          const f = ROWDEFS[auto].field, rows = [...(s[f] || [])], want = T.list.filter((_, i) => V.picked[i]); let left = 0;
           want.forEach(({ it, q }) => {
             if (rows.some((x) => x.name === it.name)) return;
             if (rows.length >= ROWDEFS[auto].max) { left++; return; }
@@ -691,131 +816,174 @@ function openAtlas(rid) {
           if (left) note = ` (자리가 ${ROWDEFS[auto].max}개라 ${left}곳은 뺐어요)`;
           how = await setSec(rid, k, { [f]: rows }, 0);
         } else {
-          const rows = tab === "trk" ? T.rows.filter((_, i) => picked[i]) : T.rows;
+          const rows = V.tab === "trk" ? T.rows.filter((_, i) => V.picked[i]) : T.rows;
           if (!rows.length) return toast("고른 줄이 없어요", true);
-          const res = addItem(rid, k, tab === "mv" ? mvItem(T, r) : { kind: "table", title: `아틀라스 — ${T.title}`, headers: T.headers, rows, src: T.src }, 600);
+          const res = addItem(rid, k, V.tab === "mv" ? mvItem(T, r) : { kind: "table", title: `아틀라스 — ${T.title}`, headers: T.headers, rows, src: T.src }, 600);
           if (res === "full") return toast("이 임보에 담은 자료가 너무 많아요. 큰 표를 빼거나 새 임보에 담아 주세요", true);
           how = await flush(rid);
         }
-        S.atTab = tab; setActive(rid); S.rpSec = k; closeModal(); toast(savedMsg(how, `🧺 ${slidePath(S.reports.get(rid), k)} 에 담았어요${note}`)); UI.render();
+        if (!slide) { S.atTab = V.tab; setActive(rid); S.rpSec = k; closeModal(); } toast(savedMsg(how, `🧺 ${slidePath(S.reports.get(rid), k)} 에 담았어요${note}`)); UI.render();
       } catch (e) { toast("담기 실패: " + errText(e), true); }
     });
   };
   const run = () => { try { draw(); } catch (e) { console.warn(e); if ($("at-body")) $("at-body").innerHTML = `<div class="empty small-empty">읽기 실패: ${esc(e.message)}</div>`; } };
-  $("sheet").querySelectorAll("[data-attab]").forEach((b) => b.onclick = () => {
-    tab = b.dataset.attab; sel = null; picked = null; onlyHere = tab !== "yard";
-    $("sheet").querySelectorAll("[data-attab]").forEach((x) => x.classList.toggle("on", x === b)); run();
+  root.querySelectorAll("[data-attab]").forEach((b) => b.onclick = () => {
+    V.tab = b.dataset.attab; V.sel = null; V.picked = null; V.here = V.tab !== "yard";
+    root.querySelectorAll("[data-attab]").forEach((x) => x.classList.toggle("on", x === b)); run();
   });
   // 상태가 바뀔 때마다: 위 한 줄만 고치고, 자료가 정말 바뀌었을 때만 표를 다시 그림 (고르던 것이 풀리지 않게)
-  off = AT.onAtlas(() => { stat(); if (AT.AS.v !== drawn) { picked = null; run(); } else if (!AT.AS.data) run(); });
+  off = AT.onAtlas(() => { if (!root.isConnected) return off(); stat(); if (AT.AS.v !== drawn) { V.picked = null; run(); } else if (!AT.AS.data) run(); });
   const swap = () => !atlasOpen();
   $("at-reload").onclick = async () => { await AT.peek(uid); AT.check(uid, { force: true }); };
-  stat();
-  AT.peek(uid).then(() => { ready = true; const p = AT.check(uid, { swap }); stat(); run(); return p; });
+  stat(); if (ready) run();
+  AT.peek(uid).then(() => { ready = true; const p = AT.check(uid, { swap }); stat(); if (AT.AS.v !== drawn || !AT.AS.data) run(); return p; });
+  return () => off();
 }
 
-// ───────── 📷 그림 붙이고 PPT 만들기 (그림은 이 PC에만 보관) ─────────
-async function readPic(file) {
-  const url = await new Promise((ok, bad) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = () => bad(new Error("그림을 읽지 못했어요")); fr.readAsDataURL(file); });
-  const img = await new Promise((ok, bad) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => bad(new Error("그림을 읽지 못했어요 (PNG·JPG 그림인지 확인해 주세요)")); im.src = url; });
-  let w = img.naturalWidth, h = img.naturalHeight, data = url;
-  const MAX = 2400, plain = /^data:image\/(png|jpe?g);/.test(url);
-  if (w > MAX || h > MAX || url.length > 3e6 || !plain) {   // 너무 크면 줄이고, PPT가 못 여는 형식은 JPG로
-    const k = Math.min(1, MAX / Math.max(w, h)); w = Math.round(w * k); h = Math.round(h * k);
-    const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
-    const cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, w, h); cx.drawImage(img, 0, 0, w, h);
-    data = cv.toDataURL("image/jpeg", 0.88);
+// ───────── 🖼 그림 칸 (글 아래) ─────────
+let PS = { k: "", key: "" };                     // 그림을 넣을 자리 (장표마다)
+function slotNow(r, cur) {
+  const l = R.slotsOf(r, cur);
+  if (PS.k !== cur.id || !l.find((x) => x.key === PS.key)) PS = { k: cur.id, key: (l.find((x) => x.max === 1 && !R.picsAt(r, x.key).length) || l[l.length - 1]).key };
+  return PS.key;
+}
+const PST = { up: "⏫ 올리는 중", wait: "📱 이 기기에만 있어요", deny: "⚠ 구글에 저장하지 못했어요 (이 기기에만)" };
+function picsHTML(r, cur, shut) {
+  const slots = R.slotsOf(r, cur), on = slotNow(r, cur), total = R.picList(r).length, many = slots.length > 1;
+  return `<div class="pb-h"><span class="lbl0">🖼 그림</span><span class="muted small">${shut ? "" : `캡처한 뒤 <b>Ctrl+V</b> · 끌어놓기 · 파일 고르기${many ? " · 네모 칸을 눌러 넣을 자리를 고르세요" : ""}`}</span>
+      <span class="spacer"></span>${total ? `<button class="btn btn-small" type="button" data-pzip title="이 임보에 붙인 그림을 모두 내려받아요">⬇ 임보 그림 모두 받기 (${total})</button>` : ""}</div>
+    ${slots.map((x) => { const l = R.picsAt(r, x.key); return `<div class="pslot2 ${!shut && many && x.key === on ? "on" : ""}" data-ps="${esc(x.key)}">
+      ${x.label ? `<div class="pl2">${esc(x.label)}${many && !shut && x.key === on ? ` <span class="chip">여기에 넣어요</span>` : ""}</div>` : ""}
+      <div class="pgrid2">${l.map((m, i) => { const st = PX.picState(m), p = PX.picNow(m.id); return `<figure class="pfig" data-pid="${m.id}">
+          <button type="button" class="pimg" data-pv="${m.id}" aria-label="크게 보기">${p ? `<img src="${p.data}" alt="${esc(m.cap || "붙인 그림")}">` : `<span class="muted small">불러오는 중…</span>`}</button>
+          ${st === "ok" ? "" : `<div class="pst ${st}">${PST[st]}</div>`}
+          ${shut ? (m.cap ? `<figcaption>${esc(m.cap)}</figcaption>` : "") : `<input class="inp" data-pcap="${m.id}" maxlength="60" placeholder="그림 설명 (선택)" value="${esc(m.cap || "")}">
+          <div class="row pbt">${l.length > 1 ? `<button type="button" class="btn btn-small" data-pmv="${m.id}|-1" ${i ? "" : "disabled"} aria-label="앞으로">◀</button><button type="button" class="btn btn-small" data-pmv="${m.id}|1" ${i < l.length - 1 ? "" : "disabled"} aria-label="뒤로">▶</button>` : ""}<span class="spacer"></span><button type="button" class="btn btn-small danger" data-prm="${m.id}">빼기</button></div>`}</figure>`; }).join("")}
+        ${shut || l.length >= x.max ? "" : `<button type="button" class="padd" data-padd="${esc(x.key)}">＋ 그림 넣기</button>`}</div></div>`; }).join("")}
+    <input type="file" id="pic-file" accept="image/*" ${many ? "" : "multiple"} hidden>`;
+}
+const PX2 = { rid: "", k: "" };                  // 지금 화면의 그림 칸 (붙여넣기가 어디로 갈지)
+function drawPics() {
+  const el = $("pbox"), r = S.reports.get(PX2.rid), cur = r && slideById(r, PX2.k); if (!el || !cur) return;
+  const a = document.activeElement; if (a && a.dataset && a.dataset.pcap && el.contains(a)) { a.addEventListener("blur", () => setTimeout(drawPics, 0), { once: true }); return; }   // 설명을 적는 중이면 나중에
+  el.innerHTML = picsHTML(r, cur, !!r.closed); bindPics(PX2.rid, cur);
+}
+PX.onPics(drawPics);
+function bindPics(rid, cur) {
+  PX2.rid = rid; PX2.k = cur.id;
+  const el = $("pbox"), r = S.reports.get(rid), $$ = (q, f) => el.querySelectorAll(q).forEach(f); if (!el) return;
+  const slots = R.slotsOf(r, cur), keyOf = (id) => slots.find((x) => R.picsAt(r, x.key).some((m) => m.id === id)).key;
+  slots.forEach((x) => R.picsAt(r, x.key).forEach((m) => { if (!PX.picNow(m.id)) PX.loadPic(rid, m).then((p) => {
+    const f = el.querySelector(`[data-pv="${m.id}"]`); if (f) f.innerHTML = p ? `<img src="${p.data}" alt="${esc(m.cap || "붙인 그림")}">` : `<span class="muted small">${m.n ? "그림을 불러오지 못했어요" : "다른 기기에 있는 그림이에요. 그 기기에서 임보를 열면 올라와요"}</span>`; }); }));
+  $$("[data-pzip]", (b) => b.onclick = () => savePics(rid, b));
+  $$("[data-pv]", (b) => b.onclick = () => { const p = PX.picNow(b.dataset.pv); if (p) openModal(`<div class="sheet-h">🖼 그림 보기<button class="x" data-close>✕</button></div><img class="pbig" src="${p.data}" alt="">`, { wide: true }); });
+  if (r.closed) return;
+  $$("[data-ps]", (d) => d.addEventListener("click", (e) => { if (slots.length > 1 && !e.target.closest("button, input") && PS.key !== d.dataset.ps) { PS.key = d.dataset.ps; drawPics(); } }));
+  $$("[data-padd]", (b) => b.onclick = () => { PS.key = b.dataset.padd; $("pic-file").click(); });
+  $("pic-file").onchange = (e) => { const f = [...e.target.files]; e.target.value = ""; addPics(f); };
+  $$("[data-pcap]", (i) => { i.oninput = () => PX.capPic(rid, keyOf(i.dataset.pcap), i.dataset.pcap, i.value, 600); });
+  $$("[data-pmv]", (b) => b.onclick = () => { const [id, d] = b.dataset.pmv.split("|"); PX.movePic(rid, keyOf(id), id, +d); });
+  $$("[data-prm]", (b) => b.onclick = () => { if (!confirm("이 그림을 임보에서 뺄까요? (되돌릴 수 없어요)")) return; PX.dropPic(rid, keyOf(b.dataset.prm), b.dataset.prm).catch((e) => toast("저장 실패: " + errText(e), true)); UI.soft(); });
+}
+async function addPics(files) {
+  const { rid, k } = PX2, r = S.reports.get(rid), cur = r && slideById(r, k), list = files.filter((f) => f.type.startsWith("image/") || /\.(hei[cf]|jpe?g|png|webp|gif|bmp)$/i.test(f.name || ""));
+  if (!cur || r.closed) return;
+  if (!list.length) return toast("그림 파일(PNG·JPG)만 넣을 수 있어요", true);
+  const slots = R.slotsOf(r, cur), more = slots[slots.length - 1]; let n = 0, local = 0, over = 0, sl = slots.find((x) => x.key === slotNow(r, cur));
+  for (const f of list) {
+    if (sl.max === 1 && R.picsAt(r, sl.key).length) {
+      if (n || !confirm(`"${sl.label.replace(/^\S+ /, "").replace(/ 자리$/, "")}"에 이미 그림이 있어요. 새 그림으로 바꿀까요?`)) { if (!n) return; sl = more; }
+      else PX.dropPic(rid, sl.key, R.picsAt(r, sl.key)[0].id).catch(() => {});
+    }
+    if (R.picsAt(r, sl.key).length >= sl.max) { over++; continue; }
+    try { const { kept } = await PX.addPic(rid, sl.key, f); n++; if (!kept) local++; } catch (e) { toast(e.message, true); if (list.length === 1) return; }
   }
-  return { data, w, h };
+  PS.key = ""; drawPics(); UI.soft();
+  if (n) toast(`🖼 그림 ${n}장을 넣었어요${local ? " · 이 기기에 자리가 부족해요. 올리기가 끝날 때까지 창을 닫지 마세요" : ""}`);
+  if (over) toast(`한 자리에 ${more.max}장까지 넣을 수 있어서 ${over}장은 뺐어요`, true);
 }
-const staleItem = (it) => { const c = it.kind === "card" ? S.cards.get(it.id) : null; return isStale(it.base || (c && c.type === "excel" ? c.baseDate : "")); };
-async function openPicPicker(rid) {
-  const r = S.reports.get(rid);
-  await flush(rid).catch(() => {});
-  const pics = await picsOf(rid), { need, opt } = picSlots(r, slidePath);
-  let active = (need.find((x) => !pics[x.key]) || need[0] || opt[0] || {}).key;
-  const slot = (x) => `<div class="pslot ${pics[x.key] ? "has" : ""} ${x.key === active ? "on" : ""}" tabindex="0" data-pk="${esc(x.key)}">
-      <div class="pl">${esc(x.label)}</div>
-      ${pics[x.key] ? `<img src="${pics[x.key].data}" alt=""><button class="btn btn-small danger" data-prm="${esc(x.key)}">✕</button>` : `<div class="ph"><span>누르고 <b>Ctrl+V</b> · 끌어놓기<br>또는 <u data-pf="${esc(x.key)}">파일 고르기</u></span></div>`}</div>`;
-  const drawCheck = () => {
-    let plan; try { plan = planPPT(S.reports.get(rid), pics); } catch (e) { console.warn(e); plan = { slides: 0, more: {} }; }
-    const cs = R.checkReport(S.reports.get(rid), plan, new Set(Object.keys(pics)), staleItem), miss = need.filter((x) => !pics[x.key]);
-    if (miss.length) cs.push({ level: "info", title: "그림을 안 붙인 자리", list: miss.map((x) => ({ id: "", name: x.label })), why: "점선 틀로 나가요" });
-    const warn = cs.filter((x) => x.level === "warn").length;
-    $("pic-check").innerHTML = `<div class="lbl0">🔎 내보내기 전 점검 <span class="muted small">— 모두 ${plan.slides}장${cs.length ? "" : " · 빠진 것이 없어요 👍"}</span></div>
-      ${cs.map((x) => `<details class="ck ck-${x.level}"><summary>${x.level === "warn" ? "⚠" : "ⓘ"} ${esc(x.title)} <b>${x.list.length}</b>${x.why ? ` <span class="muted small">— ${esc(x.why)}</span>` : ""}</summary><div class="linkchips">${x.list.map((y) => (y.id ? `<button class="chip lnkc" data-ckgo="${esc(y.id)}">${esc(y.name)}</button>` : `<span class="chip">${esc(y.name)}</span>`)).join("")}</div></details>`).join("")}
-      ${warn ? `<div class="muted small">그대로 내보내도 괜찮아요. 이름을 누르면 그 슬라이드로 가요.</div>` : ""}`;
-    $("pic-check").querySelectorAll("[data-ckgo]").forEach((b) => b.onclick = () => { S.rpSec = b.dataset.ckgo; closeModal(); UI.render(); });
-  };
-  const draw = () => {
-    const n = Object.keys(pics).length, body = $("pic-body"), open = body.querySelector("details.more") ? body.querySelector("details.more").open : opt.some((x) => pics[x.key]);
-    body.innerHTML = `${need.length ? `<div class="lbl0">📍 그림 자리 (비워 두면 점선 틀로 나가요)</div><div class="pgrid">${need.map(slot).join("")}</div>` : ""}
-      <details class="more" ${open ? "open" : ""}><summary class="lbl0">➕ 다른 슬라이드에도 그림 넣기 (선택)</summary>
-        <p class="muted small">비어 있는 슬라이드는 그림으로 채우고, 글이 있는 슬라이드는 바로 뒤에 그림 한 장이 더 붙어요.</p>
-        <div class="pgrid">${opt.map(slot).join("")}</div></details>`;
-    $("pic-n").textContent = n ? `그림 ${n}장 · 이 PC에 보관` : "그림 없음";
-    body.querySelectorAll("[data-pk]").forEach((el) => {
-      el.onclick = (e) => { if (e.target.closest("[data-prm],[data-pf]")) return; active = el.dataset.pk; body.querySelectorAll(".pslot").forEach((x) => x.classList.toggle("on", x === el)); el.focus(); };
-      el.ondragover = (e) => { e.preventDefault(); el.classList.add("drag"); };
-      el.ondragleave = () => el.classList.remove("drag");
-      el.ondrop = (e) => { e.preventDefault(); el.classList.remove("drag"); const f = [...(e.dataTransfer.files || [])].find((x) => x.type.startsWith("image/")); if (f) put(el.dataset.pk, f); else toast("그림 파일을 놓아 주세요", true); };
-    });
-    body.querySelectorAll("[data-prm]").forEach((b) => b.onclick = () => { delete pics[b.dataset.prm]; delPic(rid, b.dataset.prm); draw(); drawCheck(); });
-    body.querySelectorAll("[data-pf]").forEach((u) => u.onclick = () => { active = u.dataset.pf; $("pic-file").click(); });
-  };
-  const put = async (key, file) => {
+const onWrite = () => document.body.dataset.view === "report" && !modalOpen() && !!$("pbox");
+document.addEventListener("paste", (e) => {
+  if (!onWrite()) return;
+  const f = [...(e.clipboardData ? e.clipboardData.items : [])].filter((x) => x.kind === "file" && x.type.startsWith("image/")).map((x) => x.getAsFile()).filter(Boolean);
+  if (!f.length) return;
+  const t = e.target, box = t && t.matches && t.matches("textarea, input");
+  if (box && (!$("content").contains(t) || (e.clipboardData.getData("text/plain") || "").trim())) return;     // 엑셀 칸처럼 글자도 함께 복사된 것은 글로 붙임
+  e.preventDefault(); addPics(f);
+});
+["dragover", "drop"].forEach((ev) => document.addEventListener(ev, (e) => {
+  if (!onWrite() || ![...((e.dataTransfer && e.dataTransfer.types) || [])].includes("Files")) return;
+  e.preventDefault();                             // 그림을 잘못 놓아도 화면이 그림으로 바뀌지 않게
+  if (ev === "drop") { const s = e.target.closest && e.target.closest("[data-ps]"); if (s) PS.key = s.dataset.ps; addPics([...e.dataTransfer.files]); }
+}));
+// 임보를 열 때 한 번: 예전 그림 옮기기 · 못 올린 그림 다시 올리기
+const readied = new Set();
+function preparePics(rid) {
+  if (readied.has(rid)) return; readied.add(rid);
+  PX.moveOld(rid).then((n) => { if (n) { toast(`🖼 예전에 붙인 그림 ${n}장을 새 그림 칸으로 옮겼어요`); UI.soft(); } return PX.pushLeft(rid); }).catch((e) => console.warn(e));
+}
+window.addEventListener("online", () => { if (PX2.rid) PX.pushLeft(PX2.rid).catch(() => {}); });
+async function savePics(rid, btn) {
+  await busy(btn, "모으는 중…", async () => {
     try {
-      pics[key] = await readPic(file); active = key; if (!$("pic-body")) return; draw(); drawCheck();
-      try { await setPic(rid, key, pics[key]); toast("📷 그림을 넣었어요 (이 PC에 보관돼요)"); }
-      catch (e) { toast("📷 그림을 넣었어요. 다만 이 PC에 보관하지 못해서 새로고침하면 사라져요", true); }
-    } catch (e) { toast(e.message, true); }
-  };
-  const onPaste = (e) => {
-    if (!modalOpen() || !$("pic-body")) return;
-    const f = [...(e.clipboardData?.items || [])].find((it) => it.type.startsWith("image/"))?.getAsFile();
-    if (!f) return toast("복사된 그림이 없어요. 캡처(Win+Shift+S) 후 다시 붙여 주세요", true);
-    if (!active) return toast("먼저 그림 넣을 칸을 눌러 주세요", true);
-    e.preventDefault(); put(active, f);
-  };
-  openModal(`<div class="sheet-h">📷 그림 붙이고 PPT 만들기<button class="x" data-close>✕</button></div>
-    <div id="pic-check" class="abox"></div>
-    <p class="muted small">시세지도·생활권 지도 캡처를 붙이면 PPT 점선 자리에 바로 들어가요. 그림은 <b>이 PC의 이 브라우저에만</b> 보관돼요 (새로고침해도 남아요 · 다른 기기에서는 안 보여요).</p>
-    <div id="pic-body" class="pic-body"></div>
-    <input type="file" id="pic-file" accept="image/*" hidden>
-    <div class="sheet-f"><span class="muted small" id="pic-n"></span><span class="spacer"></span><button class="btn" data-close>닫기</button><button class="btn btn-gold-s" id="pic-go">⬇ PPT 만들기</button></div>`, { onClose: () => document.removeEventListener("paste", onPaste) });
-  document.addEventListener("paste", onPaste);
-  draw(); drawCheck();
-  $("pic-file").onchange = (e) => { const f = e.target.files[0]; if (f && active) put(active, f); e.target.value = ""; };
-  $("pic-go").onclick = () => { closeModal(); exportPPT(rid, pics); };
+      const r = S.reports.get(rid), { pics, miss } = await PX.loadAll(r); await loadPPT();
+      const zip = new window.JSZip(), nums = chapNums(tocOf(r)); let i = 0;
+      allSlides(tocOf(r)).forEach((sl) => R.slotsOf(r, sl).forEach((x) => (pics[x.key] || []).forEach((p) => {
+        const nm = pptName(`${String(++i).padStart(2, "0")}_${chapLabel(sl.ch, nums)}_${sl.name}${x.max === 1 ? "_" + x.label.replace(/^\S+ /, "").replace(/ 자리$/, "") : ""}${p.cap ? "_" + p.cap : ""}`);
+        zip.file(`${nm}.${/^data:image\/png/.test(p.data) ? "png" : "jpg"}`, p.data.split(",")[1], { base64: true }); })));
+      if (!i) return toast("받을 수 있는 그림이 없어요", true);
+      const a = document.createElement("a"); a.href = URL.createObjectURL(await zip.generateAsync({ type: "blob" })); a.download = `${pptName(`${regionLabel(r.region) || r.title}_${(r.ym || "").replace("-", "")}_그림`)}.zip`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+      toast(`⬇ 그림 ${i}장을 받았어요${miss ? ` · ${miss}장은 불러오지 못했어요` : ""}`, !!miss);
+    } catch (e) { toast("그림 받기 실패: " + errText(e), true); }
+  });
 }
+
+// ───────── ⬇ 내보내기 전 점검 ─────────
+const staleItem = (it) => { const c = it.kind === "card" ? S.cards.get(it.id) : null; return isStale(it.base || (c && c.type === "excel" ? c.baseDate : "")); };
+async function openExport(rid) {
+  await flush(rid).catch(() => {});
+  const r = S.reports.get(rid), metas = {}; R.picList(r).forEach(({ key, m }) => { (metas[key] = metas[key] || []).push(m); });
+  let plan; try { plan = planPPT(r, metas); } catch (e) { console.warn(e); plan = { slides: 0, more: {} }; }
+  const cs = R.checkReport(r, plan, staleItem), n = R.picList(r).length;
+  openModal(`<div class="sheet-h">⬇ PPT로 내보내기<button class="x" data-close>✕</button></div>
+    <div class="abox"><div class="lbl0">🔎 내보내기 전 점검 <span class="muted small">— 모두 ${plan.slides}장 · 그림 ${n}장${cs.length ? "" : " · 빠진 것이 없어요 👍"}</span></div>
+      ${cs.map((x) => `<details class="ck ck-${x.level}"><summary>${x.level === "warn" ? "⚠" : "ⓘ"} ${esc(x.title)} <b>${x.list.length}</b>${x.why ? ` <span class="muted small">— ${esc(x.why)}</span>` : ""}</summary><div class="linkchips">${x.list.map((y) => `<button class="chip lnkc" data-ckgo="${esc(y.id)}">${esc(y.name)}</button>`).join("")}</div></details>`).join("")}
+      ${cs.length ? `<div class="muted small">그대로 내보내도 괜찮아요. 이름을 누르면 그 장표로 가요.</div>` : ""}</div>
+    <div class="sheet-f"><span class="spacer"></span><button class="btn" data-close>닫기</button><button class="btn btn-gold-s" id="pic-go">⬇ PPT 만들기</button></div>`);
+  $("sheet").querySelectorAll("[data-ckgo]").forEach((b) => b.onclick = () => { S.rpSec = b.dataset.ckgo; closeModal(); UI.render(); });
+  $("pic-go").onclick = () => { closeModal(); exportPPT(rid); };
+}
+const missText = (miss) => (miss ? ` · 그림 ${miss}장은 불러오지 못해 빠졌어요` : "");
 // 고른 장표만 (표지·목차 없이, 장 번호는 화면 그대로). 임보에 붙여 둔 그림도 들어감
 async function exportSome(rid, ids, btn) {
   await busy(btn, "만드는 중…", async () => {
     try {
       await flush(rid).catch(() => {});
-      const r = S.reports.get(rid), pics = await picsOf(rid), want = allSlides(tocOf(r)).filter((sl) => ids.has(sl.id)), out = want.filter((sl) => willExport(r, sl, pics)), left = want.length - out.length;
+      const r = S.reports.get(rid), want = allSlides(tocOf(r)).filter((sl) => ids.has(sl.id)), out = want.filter((sl) => willExport(r, sl)), left = want.length - out.length;
       if (!out.length) return toast(want.length > 1 ? "고른 장표에 아직 적은 내용이 없어요" : "이 장표에 아직 적은 내용이 없어요", true);
+      const { pics, miss } = await PX.loadAll(r, new Set(out.flatMap((sl) => R.slotsOf(r, sl).map((x) => x.key))));
       await loadPPT();
       const P = new window.PptxGenJS(), { region, slides } = buildPPT(r, P, pics, new Set(out.map((sl) => sl.id)));
       const what = out.length === 1 ? (soloName(out[0].ch, out[0]) ? out[0].ch.name : out[0].name) : `장표_${out.length}개`;
       const name = pptName(`${region || r.title}_${(r.ym || "").replace("-", "")}_${what}`);
       await savePPT(P, name);
-      toast(`⬇ ${name}.pptx 만들었어요 (${slides}장)${left ? ` · 내용이 없는 ${left}개는 뺐어요` : ""}`);
+      toast(`⬇ ${name}.pptx 만들었어요 (${slides}장)${left ? ` · 내용이 없는 ${left}개는 뺐어요` : ""}${missText(miss)}`, !!miss);
     } catch (e) { console.warn(e); toast("PPT 만들기 실패: " + errText(e), true); }
   });
 }
 const pptName = (t) => t.replace(/[^\w가-힣 _.-]/g, "").replace(/\s+/g, "_");
-async function exportPPT(rid, pics) {
+async function exportPPT(rid) {
   await busy($("rp-ppt"), "만드는 중…", async () => {
     try {
       await flush(rid).catch(() => {});
+      const { pics, miss } = await PX.loadAll(S.reports.get(rid));
       await loadPPT();
       const r = S.reports.get(rid), P = new window.PptxGenJS(), { region, slides } = buildPPT(r, P, pics);
       const name = pptName(`${region || r.title}_${(r.ym || "").replace("-", "")}`);
       await savePPT(P, name);
       const cs = R.conclSlide(r), concl = cs && !r.closed ? repSec(r, cs.id).text : "";
       if (concl.trim()) await conclusionToThought(rid, concl, false);
-      toast(`⬇ ${name}.pptx 만들었어요 (${slides}장)${concl.trim() ? " · 결론은 생각정리에도 저장" : ""}`);
+      toast(`⬇ ${name}.pptx 만들었어요 (${slides}장)${concl.trim() ? " · 결론은 생각정리에도 저장" : ""}${missText(miss)}`, !!miss);
     } catch (e) { console.warn(e); toast("PPT 만들기 실패: " + errText(e), true); }
   });
 }

@@ -9,7 +9,7 @@ import { $, S, UI, isOwner, allCards, liveCards, byRecent, clone, LOC, TYPES, TR
 import { chips, whoOf, isUntagged, updateCard } from "./cards.js";
 import { trashedReps, repRef, regionOfRep, setRep } from "./report.js";
 import { ext } from "./auto.js";
-import { delPics } from "./localdb.js";
+import { wipeReport } from "./pics.js";
 
 export const accessRef = () => F.doc(db, "imbo_config", "access");
 const setRef = (id) => F.doc(db, "imbo_settings", id);
@@ -36,7 +36,7 @@ async function purgeCard(id) {
   if (c && c.type === "excel") await X.deleteRows(id);
   await F.deleteDoc(F.doc(db, "imbo_cards", id));
 }
-async function purgeReport(id) { await F.deleteDoc(repRef(id)); delPics(id); }
+async function purgeReport(id) { const r = S.reports.get(id); await F.deleteDoc(repRef(id)); wipeReport(r); }
 
 export function renderBanner() {
   const w = S.warn;

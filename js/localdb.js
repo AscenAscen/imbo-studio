@@ -34,6 +34,7 @@ export async function setPic(rid, slot, pic) {
   await run("readwrite", (s) => s.put({ ...pic, at: Date.now() }, rid + "|" + slot));
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 }
+export const getPic = (rid, slot) => run("readonly", (s) => s.get(rid + "|" + slot)).catch(() => null);
 export const delPic = (rid, slot) => run("readwrite", (s) => s.delete(rid + "|" + slot)).catch(() => {});
 export const delPics = (rid) => run("readwrite", (s) => s.delete(range(rid))).catch(() => {});
 // 그림 말고 다른 자료 하나 (직접 넣은 직장 자료 등)

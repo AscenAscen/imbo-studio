@@ -2,7 +2,7 @@
 // 글이 길면 먼저 글씨를 조금 줄이고, 그래도 넘치면 "(계속)" 장으로 나눔 (슬라이드 밖으로 잘리지 않게 줄 수를 미리 잼)
 import { todayKST } from "./backup.js";
 import { regionLabel } from "./regions.js";
-import { tocOf, chapNums, allSlides, repSec, flagsOf, zonesOf, zoneKey, gradeRows, top3All, autoHas, hasGrade, hasContent, kwOf, soloName, SPECIAL, ZONE_FIELDS, LIKES, ANAL, GRADE_FILL,
+import { tocOf, chapNums, picsAt, repSec, flagsOf, zonesOf, zoneKey, gradeRows, top3All, autoHas, hasGrade, hasContent, kwOf, soloName, SPECIAL, ZONE_FIELDS, LIKES, ANAL, GRADE_FILL,
   T3_COLS, T3_RATE, JH_COLS, itemText, itemSrc, itemRows, MARK_RE, stripMarks } from "./report.js";
 
 const NAVY = "002060", INK = "111111", MUTE = "7F7F7F", PINK = "FFCCCC";
@@ -111,8 +111,8 @@ function fitCols(headers, rows, total, pt) {
 
 // ───────── 만들기 ─────────
 // PPT에 나갈 것이 있는 슬라이드인지 (⬜ 빈 자리는 점선 틀로 나감)
-export const willExport = (r, sl, pics = {}) => !!(sl.blank || hasContent(r, sl) || pics["sl:" + sl.id]);
-// pics: { 칸이름: {data, w, h} } · 돌려주는 값: { region, slides, more: {슬라이드id: 장 수} }
+export const willExport = (r, sl) => !!(sl.blank || hasContent(r, sl));
+// pics: { 자리: [{data, w, h, cap}] } · 돌려주는 값: { region, slides, more: {슬라이드id: 장 수} }
 // only: 고른 슬라이드 id 모음(Set). 있으면 그 슬라이드만 — 표지·목차 없이, 장 번호는 임보 화면의 번호 그대로
 export function buildPPT(r, P, pics = {}, only = null) {
   P.layout = "LAYOUT_WIDE"; P.author = "에버그로우"; P.title = r.title || "임장보고서";
@@ -121,14 +121,23 @@ export function buildPPT(r, P, pics = {}, only = null) {
   const region = regionLabel(r.region) || "";
   const [yy, mm] = (r.ym || todayKST().slice(0, 7)).split("-");
   // 내보낼 슬라이드 고르기: 자료·글이 있거나 ⬜ 빈 자리
-  const plan = tocOf(r).map((ch) => ({ ch, slides: ch.slides.filter((sl) => (!only || only.has(sl.id)) && willExport(r, sl, pics)) })).filter((x) => x.slides.length);
+  const plan = tocOf(r).map((ch) => ({ ch, slides: ch.slides.filter((sl) => (!only || only.has(sl.id)) && willExport(r, sl)) })).filter((x) => x.slides.length);
   // 붙인 그림: 상자 안에 비율 유지해서 가운데 놓기
-  const putPic = (sl, key, x, y, w, h) => {
-    const pc = pics[key]; if (!pc) return false;
-    const k = Math.min(w / pc.w, h / pc.h), iw = pc.w * k, ih = pc.h * k;
-    sl.addImage({ data: pc.data, x: x + (w - iw) / 2, y: y + (h - ih) / 2, w: iw, h: ih });
-    return true;
+  const CAP = 0.34;                                 // 그림 설명 한 줄 높이
+  const putOne = (sl, pc, x, y, w, h) => {
+    const cap = String(pc.cap || "").trim(), hh = h - (cap ? CAP : 0), k = Math.min(w / pc.w, hh / pc.h), iw = pc.w * k, ih = pc.h * k, ix = x + (w - iw) / 2, iy = y + (hh - ih) / 2;
+    sl.addImage({ data: pc.data, x: ix, y: iy, w: iw, h: ih, ...(cap ? { altText: cap } : {}) });
+    if (cap) sl.addText(cap, { x, y: iy + ih + 0.02, w, h: CAP - 0.04, align: "center", valign: "middle", margin: 0, fontFace: FONT, color: "404040", fontSize: bestPt([13, 12, 11, 10, 9], (t) => strW(cap, t) <= w), fit: "shrink" });
   };
+  const putPic = (sl, key, x, y, w, h) => { const l = pics[key]; if (!l || !l.length) return false; putOne(sl, l[0], x, y, w, h); return true; };
+  // 여러 장(1~4장)을 가장 크게 보이는 줄·칸으로 나눠 놓기 (1장 크게 · 2장 나란히 · 3~4장 바둑판)
+  const putGrid = (sl, l, x, y, w, h) => {
+    const G = 0.2, size = (c, rw) => { const cw = (w - G * (c - 1)) / c, ch = (h - G * (rw - 1)) / rw; return l.reduce((a, p) => { const hh = ch - (p.cap ? CAP : 0), k = Math.min(cw / p.w, hh / p.h); return a + p.w * p.h * k * k; }, 0); };
+    const c = Array.from({ length: l.length }, (_, i) => i + 1).sort((p, q) => size(q, Math.ceil(l.length / q)) - size(p, Math.ceil(l.length / p)))[0], rw = Math.ceil(l.length / c), cw = (w - G * (c - 1)) / c, ch = (h - G * (rw - 1)) / rw;
+    l.forEach((p, i) => { const ro = Math.floor(i / c), inRow = Math.min(c, l.length - ro * c), x0 = x + (w - inRow * cw - (inRow - 1) * G) / 2; putOne(sl, p, x0 + (i % c) * (cw + G), y + ro * (ch + G), cw, ch); });
+  };
+  // 4장이 넘으면 장표를 나눔 (5장 → 3+2 처럼 고르게)
+  const packs = (l) => { const n = Math.ceil(l.length / 4), out = []; let i = 0; for (let p = 0; p < n; p++) { const k = Math.ceil((l.length - i) / (n - p)); out.push(l.slice(i, i + k)); i += k; } return out; };
   let n = 0; const num = only ? chapNums(tocOf(r)) : {}; if (!only) plan.forEach(({ ch }) => { num[ch.id] = ch.num ? ++n : null; });
   const chName = (ch) => (num[ch.id] ? `${num[ch.id]}. ` : "") + ch.name;
   const barTitle = (ch, sl) => (soloName(ch, sl) ? chName(ch) : `${chName(ch)}  │  ${sl.name}`);
@@ -311,13 +320,13 @@ export function buildPPT(r, P, pics = {}, only = null) {
     const fl = flagsOf(slDef), gHas = fl.grade && hasGrade(s);
     let aHas = autoHas(r, slDef), skipMain = false, lead = false;
     const headY = (sl) => { if (!lead) return TOP; lead = false; return gradeHead(sl, s); };
-    const picKey = "sl:" + id, pic = pics[picKey]; let picUsed = false;
+    const picKey = "sl:" + id, pl = packs(pics[picKey] || []), pic = pl.length > 0, lost = !pic && picsAt(r, picKey).length > 0; let picUsed = 0;   // pl = 장표마다 놓을 그림 묶음, picUsed = 이미 놓은 묶음 수
     if (aHas && SPECIAL.has(fl.auto)) { special(fl.auto, slDef, s, title); aHas = false; skipMain = !txt && !others.length && !gHas; }
 
     if (!skipMain && slDef.blank) {                 // ⬜ 빈 자리 (그림을 붙였으면 그림)
       const sl = page(title), ps = txt ? paras(txt) : [];
       const pt = ps.length ? bestPt([13, 12, 11, 10], (x) => allH(ps, x, W - 1.4, 4) <= 2.2) : 12, th = ps.length ? Math.min(2.4, allH(ps, pt, W - 1.4, 4)) : 0;
-      if (pic) { if (ps.length) put(sl, ps, pt, 4, 0.5, 0.8, W - 1, th); const y = ps.length ? 0.95 + th : TOP; putPic(sl, picKey, 0.5, y, W - 1, BOTTOM - y); picUsed = true; }
+      if (pic) { if (ps.length) put(sl, ps, pt, 4, 0.5, 0.8, W - 1, th); const y = ps.length ? 0.95 + th : TOP; putGrid(sl, pl[0], 0.5, y, W - 1, BOTTOM - y); picUsed = 1; }
       else { dashed(sl, 0.5, 0.9, W - 1, 6.0, "이 자리는 PPT에서 직접 채워 주세요"); if (ps.length) put(sl, ps, pt, 4, 0.8, 1.05, W - 1.6, th); }
       foot(sl, srcs);
     } else if (!skipMain && gHas && !txt && !others.length && !aHas && !pic && (charts.length || tables.length)) lead = true;
@@ -330,8 +339,14 @@ export function buildPPT(r, P, pics = {}, only = null) {
       }
       let ps = txt ? paras(txt) : [];
       let its = others.map((it) => { const t = stripMarks(itemText(it)).replace(/\s*\n\s*/g, " / "); return { t: (it.ref ? "[참고] " : "") + (t.length > 170 ? t.slice(0, 170) + "…" : t), bul: true, ref: !!it.ref }; });
-      if (!ps.length && !its.length && pic && !gHas && !aHas) { putPic(sl, picKey, 0.5, y, W - 1, BOTTOM - y); picUsed = true; }
+      if (!ps.length && !its.length && pic && BOTTOM - y > 3.6) { putGrid(sl, pl[0], 0.5, y, W - 1, BOTTOM - y); picUsed = 1; }
+      else if (!ps.length && !its.length && lost && !gHas && !aHas) dashed(sl, 0.5, y, W - 1, BOTTOM - y, "그림을 불러오지 못했어요. 그림을 넣은 기기에서 다시 받아 주세요");
       if ((ps.length || its.length) && BOTTOM - y < 1.1) { foot(sl, srcs); sl = cont(id, title); y = TOP; }
+      // 글이 짧고 그림이 있으면 한 장에: 왼쪽 글 · 오른쪽 그림
+      if (pic && !picUsed && ps.length && !its.length && !aHas) {
+        const tw = 4.6, pt = [15, 14, 13, 12].find((x) => allH(ps, x, tw, 6) <= BOTTOM - y);
+        if (pt) { put(sl, ps, pt, 6, 0.5, y, tw, BOTTOM - y); putGrid(sl, pl[0], 5.4, y, W - 5.9, BOTTOM - y); ps = []; picUsed = 1; }
+      }
       const LW = 6.6, IX = 7.35, IW = W - 7.85;
       const pages = (x) => { let a = ps, b = its, top = y, n = 1; for (;;) { const hh = BOTTOM - top, both = a.length && b.length; if (a.length) a = take(a, x, both ? LW : W - 1, hh, 6)[1]; if (b.length) b = take(b, 12, (both ? IW : W - 1) - 0.3, hh - 0.25, 6)[1]; if ((!a.length && !b.length) || n > 30) return n; n++; top = TOP; } };
       let pt = bestPt([15, 14, 13, 12], (x) => !ps.length || allH(ps, x, its.length ? LW : W - 1, 6) <= BOTTOM - y);
@@ -368,8 +383,8 @@ export function buildPPT(r, P, pics = {}, only = null) {
       let rest = t.rows, first = true;
       do { const sl = page(t2 + (first ? "" : " (계속)")); [, rest] = drawTable(sl, { ...t, rows: rest }, headY(sl), 11, 0.38); foot(sl, [it.src]); first = false; } while (rest.length);
     });
-    // 내용이 있는 슬라이드에 붙인 그림은 바로 뒤에 한 장 더
-    if (pic && !picUsed) putPic(page(title), picKey, 0.5, TOP, W - 1, 6.1);
+    // 남은 그림은 바로 뒤 장표에
+    pl.slice(picUsed).forEach((l, i) => putGrid(i || picUsed ? cont(id, title) : page(title), l, 0.5, TOP, W - 1, 6.1));
   }));
   return { region, slides: made, more };
 }
@@ -397,14 +412,3 @@ export function planPPT(r, pics = {}) {
   const none = () => {}, P = { ShapeType: { rect: "rect", roundRect: "roundRect" }, ChartType: { bar: "bar" }, addSlide: () => ({ addText: none, addShape: none, addTable: none, addChart: none, addImage: none }) };
   return buildPPT(r, P, pics);
 }
-export const picSlots = (r, slidePath, chapLabelOf) => {
-  const need = [], opt = [];
-  allSlides(tocOf(r)).forEach((sl) => {
-    const path = slidePath(r, sl.id), a = flagsOf(sl).auto;
-    if (sl.blank) need.push({ key: "sl:" + sl.id, label: `⬜ ${path}` });
-    else if (a === "zones") { if (zonesOf(r).length) need.push({ key: "zmap", label: `🧭 ${path} — 생활권 지도` }); }
-    else if (a === "sisemap") zonesOf(r).forEach((z) => need.push({ key: "sise:" + zoneKey(z), label: `🗺 ${path} — ${z.name}` }));
-    else opt.push({ key: "sl:" + sl.id, label: path });
-  });
-  return { need, opt };
-};

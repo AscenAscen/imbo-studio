@@ -69,7 +69,7 @@ export async function peek(uid) {
   if (best && !AS.next) show(best);
   return AS;
 }
-function show(x) { cur = x; AS.data = x.data; AS.src = x.src; AS.at = x.at; AS.v++; }
+function show(x) { cur = x; AS.src = x.src; AS.at = x.at; if (AS.data && same(AS.data, x.data)) return; AS.data = x.data; AS.v++; }     // 내용이 같으면 화면을 다시 그리지 않게 v 를 그대로
 
 // ── ② 확인 · ③ 받기 ──
 const fail = (code, msg) => Object.assign(new Error(msg), { why: code });

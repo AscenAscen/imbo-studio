@@ -88,8 +88,21 @@ export function autoHas(r, sl) {
   if (["zones", "sisemap", "zonepref", "zoneanal"].includes(a)) return zonesOf(r).length > 0;
   return false;
 }
+// ───────── 그림 자리 ─────────
+// 자리 이름: "sl:슬라이드id"(여러 장) · "zmap"(생활권 지도 1장) · "sise:생활권"(시세지도 1장씩). 저장할 때는 점·콜론 없는 이름(picField)으로
+export const picField = (key) => key.replace(/[^\w가-힣-]/g, "_");
+export const picsAt = (r, key) => { const l = r && r.pics && r.pics[picField(key)]; return Array.isArray(l) ? l : []; };
+export function slotsOf(r, sl) {
+  const a = flagsOf(sl).auto, out = [];
+  if (a === "zones" && zonesOf(r).length) out.push({ key: "zmap", label: "🧭 생활권 지도 자리", max: 1 });
+  if (a === "sisemap") zonesOf(r).forEach((z) => out.push({ key: "sise:" + zoneKey(z), label: `🗺 ${z.name} 시세지도 자리`, max: 1 }));
+  out.push({ key: "sl:" + sl.id, label: out.length ? "➕ 다른 그림 (뒤에 장표가 더 생겨요)" : "", max: 12, blank: !!sl.blank });
+  return out;
+}
+export const picList = (r) => allSlides(tocOf(r)).flatMap((sl) => slotsOf(r, sl).flatMap(({ key }) => picsAt(r, key).map((m) => ({ key, m, sl }))));
+
 // 이 슬라이드에 내보낼 내용이 있는지
-export const hasContent = (r, sl) => { const s = repSec(r, sl.id); return !!(s.items.length || T(s.text) || hasGrade(s) || autoHas(r, sl)); };
+export const hasContent = (r, sl) => { const s = repSec(r, sl.id); return !!(s.items.length || picsAt(r, "sl:" + sl.id).length || T(s.text) || hasGrade(s) || autoHas(r, sl)); };
 // 진도: done 완료 · write 쓰는 중 · items 자료만 담음 · none 안 씀 · blank 빈 자리(PPT에서 직접)
 export const STATES = [["done", "완료"], ["write", "쓰는 중"], ["items", "자료만"], ["none", "안 씀"]];
 const STATE_OF = { "✅": "done", "✍": "write", "🧺": "items", "☐": "none", "⬜": "blank" };
@@ -109,7 +122,7 @@ export function slideState(r, sl) {
   const s = repSec(r, sl.id), a = flagsOf(sl).auto;
   if (s.done) return "✅";
   if (T(s.text) || s.grade || (s.top3 || []).length || (s.jh || []).length || T(s.fact) || T(s.feel) || (a && !["grades", "priority"].includes(a) && autoHas(r, sl))) return "✍";
-  return s.items.length ? "🧺" : sl.blank ? "⬜" : "☐";
+  return s.items.length || slotsOf(r, sl).some((x) => picsAt(r, x.key).length) ? "🧺" : sl.blank ? "⬜" : "☐";
 }
 
 // ───────── 담은 자료 ─────────
@@ -300,17 +313,18 @@ export const MARK_RE = /(==[^=\n]+?==|!![^!\n]+?!!)/g;
 export const stripMarks = (t) => String(t || "").replace(/==([^=\n]+?)==/g, "$1").replace(/!!([^!\n]+?)!!/g, "$1");
 
 // ───────── 내보내기 전 점검 ─────────
-// pages: { 슬라이드id: 장 수 } (ppt.js 의 미리 계산 결과), picsOn: 붙인 그림 열쇠 모음
-export function checkReport(r, pages, picsOn, stale) {
+// pages: { 슬라이드id: 장 수 } (ppt.js 의 미리 계산 결과)
+export function checkReport(r, pages, stale) {
   const slides = allSlides(tocOf(r)), out = [];
   const add = (level, title, list, why) => { if (list.length) out.push({ level, title, list, why }); };
   const nm = (sl) => ({ id: sl.id, name: soloName(sl.ch, sl) ? sl.ch.name : sl.name });
-  add("warn", "내용이 없는 슬라이드", slides.filter((sl) => !sl.blank && !hasContent(r, sl) && !picsOn.has("sl:" + sl.id)).map(nm), "PPT에 나가지 않아요");
+  add("warn", "내용이 없는 슬라이드", slides.filter((sl) => !sl.blank && !hasContent(r, sl)).map(nm), "PPT에 나가지 않아요");
   add("info", "작성 완료를 안 누른 슬라이드", slides.filter((sl) => !sl.blank && hasContent(r, sl) && !repSec(r, sl.id).done).map(nm), "");
   add("warn", "등급을 안 매긴 입지", slides.filter((sl) => flagsOf(sl).grade && !repSec(r, sl.id).grade && hasContent(r, sl)).map(nm), "한판정리 표에서 등급이 비어요");
   add("warn", "출처가 없는 자료", slides.flatMap((sl) => repSec(r, sl.id).items.filter((it) => !itemSrc(it) && !["memo", "thought"].includes(itemType(it))).map((it) => ({ id: sl.id, name: `${sl.name} · ${itemTitle(it)}` }))), "출처 줄이 비어서 나가요");
   add("warn", "1년 넘은 자료", slides.flatMap((sl) => repSec(r, sl.id).items.filter(stale).map((it) => ({ id: sl.id, name: `${sl.name} · ${itemTitle(it)}` }))), "최신 자료가 있는지 확인해 보세요");
-  add("info", "글이 길어 여러 장으로 나뉘는 슬라이드", slides.filter((sl) => pages.more[sl.id]).map((sl) => ({ id: sl.id, name: `${nm(sl).name} (${pages.more[sl.id]}장)` })), "넘치지 않게 (계속) 장으로 나눠요");
+  add("info", "그림이 비어 있는 자리", slides.flatMap((sl) => slotsOf(r, sl).filter((x) => (x.max === 1 || x.blank) && !picsAt(r, x.key).length).map((x) => ({ id: sl.id, name: x.max === 1 ? x.label.replace(/ 자리$/, "") : nm(sl).name }))), "점선 틀로 나가요");
+  add("info", "여러 장으로 나뉘는 슬라이드", slides.filter((sl) => pages.more[sl.id]).map((sl) => ({ id: sl.id, name: `${nm(sl).name} (${pages.more[sl.id]}장)` })), "넘치지 않게 (계속) 장으로 나눠요");
   return out;
 }
 export const regionOfRep = (r) => regionLabel(r.region) || "지역 없음";

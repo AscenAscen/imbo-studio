@@ -46,7 +46,7 @@ const baskBtn = (k) => `<button class="btn btn-small" data-basket="${k}">🧺 �
 // 세로 막대. zoom: 변화가 잘 보이게 아래를 자름, ref: 기준선, marks: 막대마다 견줄 값(전국 등)
 export function barChart(labels, values, o = {}) {
   const n = values.length; if (!n) return "";
-  const sm = narrow(), W = sm ? 400 : 680, H = sm ? 210 : 230, L = sm ? 36 : 46, R = 8, T = 22, Bt = 26, fs = sm && n > 7 ? 9.5 : 12;
+  const sm = o.sm || narrow(), W = sm ? 400 : 680, H = sm ? 210 : 230, L = sm ? 36 : 46, R = 8, T = 22, Bt = 26, fs = sm && n > 7 ? 9.5 : 12;
   const nums = values.filter((v) => v != null), top = Math.max(...nums, o.ref || 0, ...(o.marks || [0])), min = Math.min(...nums), neg = min < 0;
   let y0 = neg ? min * 1.15 : 0;
   if (o.zoom && min > 0) {
@@ -581,7 +581,9 @@ export const GATHER = [
   ["supply", "🏗 연도별 입주 물량 그래프", "supply", ["pop", "apop", "supply"], supplySnap, true],
   ["upcoming", "📋 앞으로 입주할 단지 표", "supply", ["supply"], upcomingTable, true]
 ];
-export async function gather(code) {
-  await Promise.all([...new Set(GATHER.flatMap((g) => g[3]))].map(need));
-  return GATHER.map(([key, label, hint, , make, on]) => { let item = null; try { item = make(code); } catch (e) { console.warn(e); } return { key, label, hint, item, on }; });
+// keys: 그 자료만 만들 때 (필요한 파일만 받아서 빠름)
+export async function gather(code, keys = null) {
+  const list = GATHER.filter((g) => !keys || keys.includes(g[0]));
+  await Promise.all([...new Set(list.flatMap((g) => g[3]))].map(need));
+  return list.map(([key, label, hint, , make, on]) => { let item = null; try { item = make(code); } catch (e) { console.warn(e); } return { key, label, hint, item, on }; });
 }
