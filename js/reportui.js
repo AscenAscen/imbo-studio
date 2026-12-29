@@ -5,7 +5,7 @@ import { esc, matchCard, snippet, highlight } from "./search.js";
 import { todayKST, downloadExcel } from "./backup.js";
 import * as AT from "./atlas.js";
 import * as OP from "./atlas-op.js";
-import { $, S, UI, LS, isOwner, liveCards, byRecent, clone, newId, LOC, TYPES, cardTitle, isStale, KIND_LOC,
+import { ytBody, $, S, UI, LS, isOwner, liveCards, byRecent, clone, newId, LOC, TYPES, cardTitle, isStale, KIND_LOC,
   openModal, closeModal, toast, errText, commit, savedMsg, busy, markDirty, modalOpen, man, forget, fmtDate } from "./core.js";
 import * as R from "./report.js";
 import { repSec, tocOf, allSlides, chapNums, chapLabel, slidePath, slideById, flagsOf, zonesOf, gradeRows, top3All, kwOf, setSec, setRep, flush, itemRows, itemText, itemSrc, itemTitle, itemType,
@@ -258,7 +258,7 @@ function cardList(r, k) {
 const cardRows = (r, k) => {
   const { list, fit, all } = cardList(r, k), have = new Set(repSec(r, k).items.filter((x) => x.kind === "card").map((x) => x.id));
   return `${list.length ? `<div class="list">${list.slice(0, 40).map((c) => `<div class="item rpi"><div class="ic">${(TYPES[c.type] || TYPES.memo)[0]}</div><div class="main"><div class="ttl">${isWeak(c) ? `<span class="chip warnc">참고</span> ` : ""}${esc(cardTitle(c))}</div>
-      <div class="sn">${esc(String(c.type === "hojae" ? `${c.stage || ""}${c.planNow ? ` · 예정 ${c.planNow}` : ""}${c.body ? " · " + c.body : ""}` : (c.body && c.body !== cardTitle(c) ? c.body : ((c.answers || []).find((a) => a.text) || {}).text) || "").slice(0, 120))}</div>
+      <div class="sn">${esc(String(c.type === "hojae" ? `${c.stage || ""}${c.planNow ? ` · 예정 ${c.planNow}` : ""}${c.body ? " · " + c.body : ""}` : (ytBody(c) && c.body !== cardTitle(c) ? ytBody(c) : ((c.answers || []).find((a) => a.text) || {}).text) || "").slice(0, 120))}</div>
       <div class="row wrap">${have.has(c.id) ? `<span class="chip okc">✓ 담음</span>` : `<button class="btn btn-small btn-gold-s" data-ct="${c.id}">🧺 담기</button>`}<button class="btn btn-small" data-copen="${c.id}">열기</button><span class="muted small">${esc(fmtDate(c.updatedAt || c.createdAt || 0))}</span></div></div></div>`).join("")}</div>${list.length > 40 ? `<div class="muted small">앞의 40개만 보여요. 찾기를 써 보세요.</div>` : ""}`
     : `<div class="empty small-empty">${BX.q.trim() ? "찾는 카드가 없어요." : "이 장표에 맞는 카드가 없어요."}${!BX.all && !BX.q.trim() && all > fit ? `<br><span class="muted">“이 지역 전체”를 누르면 ${all}개를 볼 수 있어요.</span>` : ""}</div>`}`;
 };

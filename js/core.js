@@ -40,7 +40,7 @@ export const S = {
   region: LS.get("imbo.region") || "",
   incAll: LS.get("imbo.incAll") !== "0",
   q: "", qType: "",
-  qf: { type: "", status: "", loc: "", text: "", sort: "date", dir: -1 },
+  qf: { status: "", loc: "", text: "", sort: "status", dir: 1 }, lf: { src: "", loc: "", text: "", n: 30 },
   xdata: new Map(), xAll: false, xLoading: new Set(),
   news: new Map(), hstages: null, newsKw: [], newsEx: [], newsStatus: null, nf: "new",
   hv: { kind: "", view: "board", due: false, drawId: "" },
@@ -97,6 +97,10 @@ export function cardTitle(c) {
   const first = String(c.body || "").split("\n")[0].trim();
   return first.length > 40 ? first.slice(0, 40) + "…" : first || "(내용 없음)";
 }
+// 유튜브 영상을 보며 적은 카드: 맨 끝에 붙는 "▶ 제목 / 주소" 두 줄을 뺀 글 · 글 속의 [12:30] 시각들 · 초 → 12:30
+export const ytBody = (c) => (c.yt ? String(c.body || "").replace(/\n*▶ [^\n]*\nhttps:\/\/www\.youtube\.com\/watch\?v=[\w-]+\s*$/, "") : c.body || "");
+export const ytTimes = (t) => [...String(t || "").matchAll(/\[((?:\d{1,2}:)?\d{1,2}:\d{2})\][ \t]*([^\n[]*)/g)].map((m) => ({ s: m[1].split(":").reduce((a, x) => a * 60 + +x, 0), at: m[1], t: m[2].trim() }));
+export const hms = (s) => { s = Math.floor(s || 0); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return `${h ? h + ":" + String(m).padStart(2, "0") : m}:${String(s % 60).padStart(2, "0")}`; };
 export const byRecent = (a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
 const stageGroup = (kind) => (kind === "traffic" ? "traffic" : kind === "dev" ? "dev" : "other");
 export const stagesOf = (kind) => (S.hstages && S.hstages[stageGroup(kind)]) || DEFAULT_STAGES[stageGroup(kind)];

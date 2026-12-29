@@ -680,3 +680,12 @@ body[data-view="yt"] main { max-width: 1280px; } body[data-view="news"] main { m
   .nkw { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .nkw .pill { white-space: nowrap; flex: none; }
 }
 @media (min-width: 701px) { body[data-view="news"] .item.news { align-items: center; } body[data-view="news"] .item.news .side.col { flex-direction: row; flex: none; } #sheet:has(.ytv) { max-width: 1120px; width: calc(100vw - 32px); } }
+
+/* ---------- 18단계: 질문·강의노트 나누기 · 영상 노트 (2026.12) ---------- */
+.qatabs { margin: -4px 0 14px; padding-bottom: 10px; border-bottom: 1px solid var(--line); } .qatabs a { font-size: 15px; padding: 7px 14px; } .qatabs b { font-weight: 700; margin-left: 2px; }
+.qlec { margin-top: 3px; } .item.lec .meta { align-items: center; } .item.lec .main { min-width: 0; }
+.item.lec .lsn { white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.6; margin: 5px 0 3px; word-break: break-word; }
+.ytl0 { min-width: 0; display: flex; flex-direction: column; gap: 9px; } .ytact { gap: 6px; } .ytags { display: flex; flex-direction: column; gap: 7px; border-top: 1px solid var(--line); padding-top: 10px; } .ytags .pills { gap: 5px; }
+.ytv .linkchips { max-height: 132px; overflow-y: auto; } .ytv .lnkc, #c-times .lnkc { text-align: left; }
+.ytl0 .ytf { align-self: stretch; width: 100%; } .ytm .spacer { flex: 1; }
+@media (max-width: 700px) { .qt td.nil { display: none; } }

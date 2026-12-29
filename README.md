@@ -5,7 +5,7 @@ GitHub Pages 로 열리고, 자료는 Firebase(단지 아틀라스와 같은 프
 
 ## 고칠 때 꼭 지킬 것
 
-- **파일을 고쳐 올리면 `index.html` 의 `v=17` 를 모두 한 번에 올리기** (`v=18`, `v=19` …). 안 바꾸면 브라우저가 예전 파일을 씁니다.
+- **파일을 고쳐 올리면 `index.html` 의 `v=18` 를 모두 한 번에 올리기** (`v=19`, `v=20` …). 안 바꾸면 브라우저가 예전 파일을 씁니다.
 - 새 js 파일을 만들면 `index.html` 의 importmap 목록에도 넣기.
 - `data` 폴더의 `population.json` · `age.json` · `hospitals.json` · `jobs.json` · `data_status.json` 은 자동 수집이 고치는 파일이라 **손으로 올리지 않기**.
 - 이 저장소는 누구나 볼 수 있으니 인증키·비밀번호를 적지 않기 (키는 GitHub Secrets 에만).
@@ -17,6 +17,7 @@ GitHub Pages 로 열리고, 자료는 Firebase(단지 아틀라스와 같은 프
 | `js/app.js` | 로그인 · 탭 · 홈 · 검색 |
 | `js/core.js` | 공통 도구: 저장, 창, 쓰던 글 지키기 |
 | `js/cards.js` · `js/hojae.js` · `js/excelui.js` | 카드·빠른 메모 / 호재·뉴스 / 엑셀 |
+| `js/qa.js` | 질문·강의 탭: 질문(미해결 먼저) · 강의노트(수업/유튜브), 서로 잇기 |
 | `js/news.js` | 뉴스 탭: 키워드·제외 단어 관리, 기사 찾기, 임보에 담기 |
 | `js/yt.js` | 유튜브 탭: 채널의 새 영상 받기(YouTube Data API v3), 봤음·나중에 보기, 보면서 메모 |
 | `js/auto.js` | 입지 탭의 자동 자료 (인구·직장·교통·학군·환경·공급) |

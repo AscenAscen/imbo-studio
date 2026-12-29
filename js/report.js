@@ -1,6 +1,6 @@
 // 임보(보고서) 자료 다루기 — 목차 · 슬라이드 상태 · 담은 자료 · 저장 (화면은 app.js, PPT는 ppt.js)
 import { db, F } from "./fb.js";
-import { S, LS, LOC, clone, newId, cardTitle, levelOf, commit, HKINDS } from "./core.js";
+import { S, LS, LOC, ytBody, clone, newId, cardTitle, levelOf, commit, HKINDS } from "./core.js";
 import { todayKST } from "./backup.js";
 import { regionLabel } from "./regions.js";
 
@@ -162,7 +162,8 @@ export function itemText(it) {
     if (!c) return it.title || "(지워진 카드)";
     if (c.type === "hojae") return `${c.title} — ${c.stage || ""}${c.planNow ? `, 예정 ${c.planNow}` : ""}${c.body ? ". " + c.body : ""}`;
     const ans = (c.answers || []).find((a) => a.text);
-    return `${cardTitle(c)}${c.body && c.body !== c.title ? " — " + c.body : ans ? " — " + ans.text : ""}`;
+    const body = c.yt ? ytBody(c).replace(/\[(?:\d{1,2}:)?\d{1,2}:\d{2}\][ \t]*/g, "") : c.body;      // 유튜브 노트의 시각·주소는 PPT에 넣지 않음
+    return `${cardTitle(c)}${body && body !== c.title ? " — " + body : ans ? " — " + ans.text : ""}`;
   }
   if (it.kind === "table") return `${it.title}: ${itemRows(it).slice(0, 5).map((r) => r.join(" ")).join(" / ")}`;
   return it.text || it.title;
@@ -174,6 +175,7 @@ export function itemSrc(it) {
   if (!c) return "";
   if (c.type === "hojae") return (c.sources || []).map((s) => s.title || s.url).join(", ");
   if (c.type === "excel") return `${c.title}${c.baseDate ? ` (기준 ${c.baseDate})` : ""}`;
+  if (c.yt) return `유튜브 ${c.teacher ? c.teacher + " " : ""}— ${(c.type === "lecture" ? c.title : c.lecture) || "영상"}`;
   if (c.type === "lecture") return cardTitle(c);
   if (c.type === "question") return c.lecture || (c.answers || []).map((a) => a.who).filter(Boolean).join(", ");
   return "";
@@ -188,6 +190,7 @@ export function defaultSec(c) {
   if (k) return k;
   if ((c.locs || []).includes("hojae")) return "hojae_env";
   if (c.type === "thought") return "decision";
+  if (c.yt) return "";                              // 유튜브 노트는 튜터님 말씀이 아님 → 입지를 붙인 것만 그 장표에
   if (c.type === "question" || c.type === "lecture") return "tutor";
   return "";
 }

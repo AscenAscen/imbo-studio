@@ -4,7 +4,7 @@ import { REGIONS, SIDOS, regionLabel, kinCodes } from "./regions.js";
 import { parseQuery, matchCard, snippet, highlight, esc } from "./search.js";
 import { todayKST } from "./backup.js";
 import { $, S, UI, LS, isOwner, liveCards, clone, LOCS, LOC, TYPES, EDITABLE_TYPES, COURSES, SOURCES, HKINDS, cardTitle, fmtDate, isStale,
-  openModal, closeModal, askClose, toast, errText, commit, savedMsg, busy, markDirty, drafts, draftBar, onDiscard, forget } from "./core.js";
+  openModal, byRecent, ytBody, ytTimes, closeModal, askClose, toast, errText, commit, savedMsg, busy, markDirty, drafts, draftBar, onDiscard, forget } from "./core.js";
 import { defaultSec, activeRep, LOC_OF_SLIDE } from "./report.js";
 import { hojaeChip } from "./hojae.js";
 import { whereAmI } from "./kakao.js";
@@ -35,6 +35,9 @@ export function whoOf(c) {
   return [...new Set((c.answers || []).map((a) => a.who).filter(Boolean))].join(", ") || "—";
 }
 export const isOpenQ = (c) => c.type === "question" && c.status !== "done";
+// 강의노트에서 나온 질문: 이어 둔 것 · 같은 영상에서 적은 것 · 관련 강의 이름이 같은 것
+export const questionsOf = (c) => liveCards().filter((q) => q.type === "question" && (q.lec ? q.lec === c.id : (c.yt && q.yt === c.yt) || (q.lecture && [cardTitle(c), c.title].includes(q.lecture.trim())))).sort(byRecent);
+const lecs = () => liveCards().filter((c) => c.type === "lecture").sort(byRecent);
 export const isUntagged = (c) => !(c.locs || []).length && !c.region && !(c.free || []).length;
 // 고른 지역에 걸리는 카드인지 (시 전체·옛 구로 적힌 것도 포함)
 export function inRegion(c, code = S.region) {
@@ -92,7 +95,7 @@ export function listHTML(cards, terms, emptyMsg) {
     const t = TYPES[c.type] || TYPES.memo;
     const title = terms ? highlight(cardTitle(c), terms) : esc(cardTitle(c));
     const firstAns = (c.answers || []).find((a) => a.text);
-    const base = c.body || (firstAns ? `💬 ${firstAns.text}` : "") || (c.type === "excel" ? `${c.fileName || ""} · 시트 ${(c.sheets || []).length}개` : "");
+    const base = ytBody(c) || (firstAns ? `💬 ${firstAns.text}` : "") || (c.type === "excel" ? `${c.fileName || ""} · 시트 ${(c.sheets || []).length}개` : "");
     const sn = terms ? snippet(base + " " + searchText(c), terms) : esc(String(base).slice(0, 120));
     return `<div class="item" data-id="${c.id}">
       <div class="ic" title="${t[1]}">${t[0]}</div>
@@ -164,6 +167,8 @@ export function openCard(card, preset = {}, draft = null) {
     <div id="similar" class="similar hidden"></div>
     <div class="lbl" id="l-body">내용</div>
     <textarea id="c-body" class="inp" rows="6">${esc(c.body)}</textarea>
+    ${card && card.yt ? `<div class="linkchips" id="c-times"></div>` : ""}
+    ${card ? `<div class="sec" data-for="lecture"><div class="lbl">❓ 이 강의에서 나온 질문</div><div class="linkchips">${questionsOf(card).map((q) => `<button class="chip lnkc" data-goq="${q.id}">${isOpenQ(q) ? "❓" : "✅"} ${esc(cardTitle(q))}</button>`).join("") || `<span class="muted small">아직 없어요.</span>`}</div><button class="btn btn-small mt" id="c-newq">＋ 이 강의에서 질문 추가</button></div>` : ""}
 
     <div class="sec" data-for="question">
       <div class="lbl">답변 <span class="muted">(튜터 답변, 조원 의견, 내가 찾은 답 — 여러 개 가능)</span></div>
@@ -171,7 +176,7 @@ export function openCard(card, preset = {}, draft = null) {
       <button class="btn btn-small" id="ans-add">+ 답변 추가</button>
       <datalist id="who-list">${whos.map((w) => `<option value="${esc(w)}">`).join("")}</datalist>
       <div class="grid2 mt">
-        <div><div class="lbl">관련 강의</div><input id="c-lecture" class="inp" placeholder="예: 실전반 3강" value="${esc(c.lecture)}"></div>
+        <div><div class="lbl">관련 강의</div><input id="c-lecture" class="inp" list="lec-list" placeholder="강의노트 고르기 또는 직접 적기" value="${esc(c.lecture)}"><datalist id="lec-list">${lecs().slice(0, 200).map((x) => `<option value="${esc(cardTitle(x))}">`).join("")}</datalist><div id="lec-go"></div></div>
         <div><div class="lbl">상태</div><div class="stat">
           <label class="pill ${c.status !== "done" ? "on" : ""}"><input type="radio" name="cst" value="open" ${c.status !== "done" ? "checked" : ""} hidden>❓ 미해결</label>
           <label class="pill ${c.status === "done" ? "on" : ""}"><input type="radio" name="cst" value="done" ${c.status === "done" ? "checked" : ""} hidden>✅ 해결</label>
@@ -297,6 +302,16 @@ export function openCard(card, preset = {}, draft = null) {
     $("link-sug").querySelectorAll("[data-link]").forEach((b) => b.onclick = () => { links.push(b.dataset.link); $("link-q").value = ""; $("link-sug").innerHTML = ""; drawLinks(); keep(); });
   };
 
+  // 관련 강의 ↔ 강의노트 잇기
+  const lecId = () => { const t = $("c-lecture").value.trim(); if (!t) return ""; if (c.lec && t === String(c.lecture || "").trim() && S.cards.has(c.lec)) return c.lec; const m = lecs().find((x) => cardTitle(x) === t || x.title === t) || (card && card.yt && t === c.lecture ? lecs().find((x) => x.yt === card.yt) : null); return m ? m.id : ""; };
+  const drawLec = () => { const id = lecId(); $("lec-go").innerHTML = id ? `<button class="chip lnkc" type="button">📖 강의노트 열기</button>` : ""; if (id) $("lec-go").firstChild.onclick = () => { const x = S.cards.get(id); if (askClose()) openCard(x); }; };
+  drawLec(); $("c-lecture").addEventListener("input", drawLec);
+  sheet.querySelectorAll("[data-goq]").forEach((b) => b.onclick = () => { const x = S.cards.get(b.dataset.goq); if (askClose()) openCard(x); });
+  const nq = $("c-newq"); if (nq) nq.onclick = () => { if (askClose()) openCard(null, { type: "question", lecture: cardTitle(card), lec: card.id, locs: [...(card.locs || [])], region: card.region || "" }); };
+  const drawTimes = () => { const el = $("c-times"); if (!el) return; el.innerHTML = ytTimes($("c-body").value).map((t) => `<button class="chip lnkc" type="button" data-at="${t.s}">⏱ ${t.at}${t.t ? " " + esc(t.t.slice(0, 18)) : ""}</button>`).join(""); el.querySelectorAll("[data-at]").forEach((b) => b.onclick = () => goVideo(+b.dataset.at)); };
+  const goVideo = (sec) => { if (askClose()) UI.openVideo(card.yt, { id: card.yt, t: (card.type === "lecture" ? card.title : card.lecture) || card.title || "유튜브 영상", ch: "", p: 0, d: 0 }, sec); };
+  drawTimes(); $("c-body").addEventListener("input", drawTimes);
+
   applyType();
 
   // 쓰던 글 보관: 저장하기 전에 창이 꺼져도 다시 열면 이어 쓸 수 있음
@@ -305,7 +320,7 @@ export function openCard(card, preset = {}, draft = null) {
     return { type: curType(), title: $("c-title").value.trim(), body: $("c-body").value.trim(),
       locs: [...sheet.querySelectorAll(".locs input:checked")].map((x) => x.value), region: $("c-region").value,
       free: $("c-free").value.split(",").map((x) => x.trim().replace(/^#/, "")).filter(Boolean), star: $("c-star").checked, private: $("c-private").checked,
-      answers: clone(ans), lecture: $("c-lecture").value.trim(), status: sheet.querySelector(".stat input:checked").value,
+      answers: clone(ans), lecture: $("c-lecture").value.trim(), lec: lecId(), status: sheet.querySelector(".stat input:checked").value,
       course: $("c-course").value, round: $("c-round").value.trim(), teacher: $("c-teacher").value.trim(), links: [...links] };
   };
   let dt; const keep = () => { markDirty(); clearTimeout(dt); dt = setTimeout(() => { if ($("c-save")) drafts.save(DKEY, form()); }, 500); };
@@ -321,7 +336,7 @@ export function openCard(card, preset = {}, draft = null) {
       if (!data.title && data.body) { const [a, ...b] = data.body.split("\n"); data.title = a.trim(); data.body = b.join("\n").trim(); }
       if (!data.title) { toast("질문을 적어 주세요", true); $("c-title").focus(); return; }
       data.answers = f.answers.filter((a) => a.text || a.who).map((a) => ({ who: a.who, source: a.source, text: a.text, at: a.at || Date.now() }));
-      data.lecture = f.lecture; data.status = f.status;
+      data.lecture = f.lecture; data.lec = f.lec; data.status = f.status;
     }
     if (t === "lecture") { data.course = f.course; data.round = f.round; data.teacher = f.teacher; }
     if (t === "thought") {
@@ -338,7 +353,7 @@ export function openCard(card, preset = {}, draft = null) {
   sheet.querySelectorAll("textarea").forEach((ta) => ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) doSave(); }));
   const del = $("c-del");
   if (del) del.onclick = async () => { if (await updateCard(card.id, { deleted: true, deletedAt: Date.now() }, "휴지통으로 옮겼어요 (30일 보관)")) { quit(); closeModal(); } };
-  const yb = $("c-yt"); if (yb) yb.onclick = () => { if (askClose()) UI.openVideo(card.yt, { id: card.yt, t: card.lecture || card.title || "유튜브 영상", ch: "", p: 0, d: 0 }); };
+  const yb = $("c-yt"); if (yb) yb.onclick = () => goVideo();
   const bk = $("c-bask");
   if (bk) bk.onclick = () => { closeModal(); UI.openBasket({ kind: "card", id: card.id, title: cardTitle(card) }, defaultSec(card)); };
   setTimeout(() => { const el = card ? $("c-body") : $("c-title"); if (el) el.focus(); }, 50);

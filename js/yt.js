@@ -3,8 +3,8 @@
 //  · 내 열쇠(API 키)·채널·본 영상 기록은 users/{내 계정}/imboYt 에만 (본인만 읽고 쓰는 자리). 영상 목록은 이 기기에만 잠깐 둠
 import { db, F } from "./fb.js";
 import { esc } from "./search.js";
-import { $, S, UI, LS, TYPES, commit, savedMsg, toast, errText, busy, drawPart, fmtDate, liveCards, cardTitle, openModal, drafts } from "./core.js";
-import { saveCard, openCard } from "./cards.js";
+import { $, S, UI, LS, LOCS, TYPES, commit, savedMsg, toast, errText, busy, drawPart, fmtDate, liveCards, cardTitle, openModal, drafts, ytBody, ytTimes, hms } from "./core.js";
+import { saveCard, openCard, regionSelect } from "./cards.js";
 
 const API = "https://www.googleapis.com/youtube/v3/", WEOLBU = { id: "UCDSj40X9FFUAnx1nv7gQhcA", t: "월급쟁이부자들TV" };
 const PROJECT = "apt-dashboard-pro", GC = (p) => `https://console.cloud.google.com/${p}?project=${PROJECT}`;
@@ -83,7 +83,7 @@ const memosOf = (id) => liveCards().filter((c) => c.yt === id);
 function cardHTML(v) {
   const seen = Y.seen.has(v.id), late = Y.later.some((x) => x.id === v.id), m = memosOf(v.id).length;
   return `<div class="ytc ${seen ? "seen" : ""}"><button class="ytt" data-yo="${esc(v.id)}" aria-label="${esc(v.t)} 보기"><img loading="lazy" src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt="">${v.live ? `<span class="ytd live">${v.live === "upcoming" ? "예정" : "라이브"}</span>` : v.d ? `<span class="ytd">${dur(v.d)}</span>` : ""}${isNew(v) ? `<span class="ytn">NEW</span>` : ""}</button>
-    <div class="ytb"><button class="ytl" data-yo="${esc(v.id)}">${esc(v.t)}</button><div class="muted small">${Y.chs.length > 1 ? esc(nameOf(v.ch)) + " · " : ""}${fmtDate(v.p)}${m ? ` · 📝 메모 ${m}` : ""}</div>
+    <div class="ytb"><button class="ytl" data-yo="${esc(v.id)}">${esc(v.t)}</button><div class="muted small">${Y.chs.length > 1 ? esc(nameOf(v.ch)) + " · " : ""}${fmtDate(v.p)}${m ? ` · 📝 ${m}` : ""}</div>
       <div class="row"><button class="pill sm ${late ? "on2" : ""}" data-yl="${esc(v.id)}" aria-pressed="${late}">${late ? "⏰ 담아 둠" : "⏰ 나중에"}</button><button class="pill sm ${seen ? "on2" : ""}" data-ys="${esc(v.id)}" aria-pressed="${seen}">${seen ? "✓ 봤음" : "봤어요"}</button></div></div></div>`;
 }
 function listPart() {
@@ -127,32 +127,66 @@ export function viewYt() {
 // ───────── 영상 창: 보면서 메모 ─────────
 const vById = (id) => Y.v.find((x) => x.id === id) || Y.later.find((x) => x.id === id);
 const slim = ({ id, t, ch, p, d }) => ({ id, t, ch, p, d });
-export function openVideo(id, meta = null) {
-  const v = vById(id) || meta || { id, t: "유튜브 영상", ch: "", p: 0, d: 0 }, DK = "yt:" + id, url = `https://www.youtube.com/watch?v=${id}`, d0 = drafts.load(DK);
-  let ty = (d0 && d0.data.ty) || "lecture";
-  if (!Y.seen.has(id) && !v.live) { Y.seen.add(id); saveState(); }
-  const T = ["lecture", "question", "thought", "memo"];
-  const memos = () => memosOf(id).map((c) => `<button class="chip lnkc" data-ym="${c.id}">${TYPES[c.type][0]} ${esc(cardTitle(c))}</button>`).join("");
+// 유튜브 재생기(공식 IFrame API): 지금 몇 분인지 묻고 원하는 곳으로 옮기는 데만 씀. 못 불러와도 영상은 그대로 볼 수 있음
+let ytApi = null;
+const loadApi = () => ytApi || (ytApi = new Promise((ok) => {
+  if (window.YT && window.YT.Player) return ok(window.YT);
+  const old = window.onYouTubeIframeAPIReady, fail = () => { ytApi = null; ok(null); }; window.onYouTubeIframeAPIReady = () => { if (old) old(); ok(window.YT); };
+  const s = document.createElement("script"); s.src = "https://www.youtube.com/iframe_api"; s.onerror = fail; document.head.appendChild(s); setTimeout(() => { if (!window.YT || !window.YT.Player) fail(); }, 12000);
+}));
+const noteOf = (id) => memosOf(id).filter((c) => c.type === "lecture").sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0] || null;
+const KINDS = { lecture: ["📖 강의노트", "노트 저장", "· 영상을 보며 배운 것을 적으세요. 영상 하나에 노트 하나로 이어서 적어요."], question: ["❓ 질문", "질문으로 저장", "첫 줄이 질문이 돼요. 아래 줄에는 배경을 적어 두세요."], thought: ["💭 생각", "생각으로 저장", "내 투자에 어떻게 적용할지 적어 보세요."] };
+export function openVideo(id, meta = null, at = null) {
+  const v = vById(id) || meta || { id, t: "유튜브 영상", ch: "", p: 0, d: 0 }, DK = "yt:" + id, url = `https://www.youtube.com/watch?v=${id}`, d0 = (drafts.load(DK) || {}).data;
+  const n0 = noteOf(id), tag = { locs: [...((n0 && n0.locs) || [])], region: (n0 && n0.region) || "" }, base = () => { const n = noteOf(id); return n ? ytBody(n) : ""; };
+  const buf = { lecture: base(), question: "", thought: "" }; let seen = n0 ? n0.updatedAt : 0, ty = "lecture", P = null, timer = 0;
+  if (d0) { if (d0.b) { Object.assign(buf, d0.b); ty = d0.ty || ty; if (d0.b.lecture !== undefined) seen = d0.seen ?? seen; } else if (d0.t) { ty = KINDS[d0.ty] ? d0.ty : "lecture"; buf[ty] = ty === "lecture" && buf.lecture ? `${buf.lecture}\n${d0.t}` : d0.t; } }
+  const src = `https://www.youtube.com/embed/${encodeURIComponent(id)}?rel=0&playsinline=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`, from = (s) => (s === null ? "" : `&start=${Math.floor(s)}&autoplay=1`);
   openModal(`<div class="sheet-h ythd"><span>${esc(v.t)}</span><button class="x" data-close>✕</button></div>
-    <div class="ytv"><div class="ytf"><iframe src="https://www.youtube.com/embed/${encodeURIComponent(id)}?rel=0&playsinline=1" title="${esc(v.t)}" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" allowfullscreen></iframe></div>
-    <div class="ytm"><div class="lbl0">📝 보면서 메모</div><div class="pills nomb">${T.map((k) => `<button class="pill sm ${k === ty ? "on" : ""}" data-yt="${k}">${TYPES[k].join(" ")}</button>`).join("")}</div>
-      <textarea id="y-memo" class="inp" rows="8" placeholder="${"기억할 내용이나 궁금한 점을 적으세요.\n저장하면 카드가 되고 영상 주소도 함께 남아요."}">${esc(d0 ? d0.data.t : "")}</textarea>
-      <div class="row wrap"><button class="btn btn-gold-s" id="y-save">카드로 저장</button><a class="btn btn-small" target="_blank" rel="noopener" href="${esc(url)}">유튜브에서 보기 ↗</a><button class="btn btn-small" id="y-late"></button></div>
-      <div class="linkchips mt" id="y-memos">${memos()}</div></div></div>`, { wide: true });
-  const late = () => { const on = Y.later.some((x) => x.id === id); $("y-late").textContent = on ? "⏰ 나중에 보기에서 빼기" : "⏰ 나중에 보기"; };
+    <div class="ytv"><div class="ytl0"><div class="ytf"><iframe id="y-frame" src="${esc(src + from(at))}" title="${esc(v.t)}" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" allowfullscreen></iframe></div>
+      <div class="row wrap ytact"><button class="btn btn-small" id="y-seen"></button><button class="btn btn-small" id="y-late"></button><a class="btn btn-small" target="_blank" rel="noopener" href="${esc(url)}">유튜브에서 보기 ↗</a></div><div class="linkchips" id="y-times"></div></div>
+    <div class="ytm"><div class="pills nomb">${Object.entries(KINDS).map(([k, x]) => `<button class="pill sm" data-yt="${k}">${x[0]}</button>`).join("")}</div>
+      <textarea id="y-memo" class="inp" rows="9"></textarea>
+      <div class="row wrap"><button class="btn btn-small" id="y-now" title="지금 재생 중인 시각을 글에 넣어요">⏱ 지금 시각 넣기</button><span class="spacer"></span><button class="btn btn-gold-s" id="y-save"></button></div>
+      <div class="ytags"><div class="lbl0 small">꼬리표 <span class="muted">— 붙이면 그 입지의 임보 장표에 나와요</span></div><div class="pills nomb">${LOCS.map(([k, n, i]) => `<button class="pill sm ${tag.locs.includes(k) ? "on" : ""}" data-yk="${k}">${i} ${n}</button>`).join("")}</div><select id="y-reg" class="inp"></select></div>
+      <div class="linkchips" id="y-memos"></div></div></div>`, { wide: true, onClose: () => { clearInterval(timer); P = null; } });
+  const el = $("y-memo"), sheet = $("sheet"), alive = () => el.isConnected;
+  const drawSeen = () => { $("y-seen").textContent = Y.seen.has(id) ? "✓ 봤음 (풀기)" : "봤어요"; };
+  const mark = (on) => { if (on) Y.seen.add(id); else Y.seen.delete(id); saveState(); drawSeen(); UI.soft(); };
+  drawSeen(); $("y-seen").onclick = () => mark(!Y.seen.has(id));
+  const late = () => { $("y-late").textContent = Y.later.some((x) => x.id === id) ? "⏰ 나중에 보기에서 빼기" : "⏰ 나중에 보기"; };
   late(); $("y-late").onclick = () => { toggleLater(v); late(); };
-  const keep = () => ($("y-memo").value.trim() ? drafts.save(DK, { t: $("y-memo").value, ty }) : drafts.clear(DK));
-  $("y-memo").oninput = keep;
-  $("sheet").querySelectorAll("[data-yt]").forEach((b) => b.onclick = () => { ty = b.dataset.yt; $("sheet").querySelectorAll("[data-yt]").forEach((x) => x.classList.toggle("on", x === b)); keep(); });
-  const bindM = () => $("y-memos").querySelectorAll("[data-ym]").forEach((b) => b.onclick = () => openCard(S.cards.get(b.dataset.ym))); bindM();
+  // 재생 시각
+  const jump = (s) => { if (P && P.seekTo) { P.seekTo(s, true); if (P.playVideo) P.playVideo(); } else $("y-frame").src = src + from(s); };
+  loadApi().then((YT) => { if (!YT || !alive()) return; const p = new YT.Player($("y-frame"), { events: { onReady: () => { P = p; } } }); });
+  if (!v.live) timer = setInterval(() => { if (!alive()) return clearInterval(timer); if (!P || !P.getDuration || Y.seen.has(id)) return; const d = P.getDuration(); if (d > 0 && P.getCurrentTime() / d >= 0.9) { mark(true); toast("✓ 끝까지 봐서 ‘봤음’으로 바꿨어요"); } }, 3000);
+  const times = () => { const l = ytTimes(el.value); $("y-times").innerHTML = l.map((t) => `<button class="chip lnkc" data-ygo="${t.s}">⏱ ${t.at}${t.t ? " " + esc(t.t.slice(0, 22)) : ""}</button>`).join(""); $("y-times").querySelectorAll("[data-ygo]").forEach((b) => b.onclick = () => jump(+b.dataset.ygo)); };
+  $("y-now").onclick = () => {
+    if (!P || !P.getCurrentTime) return toast("영상이 아직 준비되지 않았어요. 재생한 뒤 다시 누르거나 [12:30]처럼 직접 적어도 돼요", true);
+    const a = el.selectionStart, s = el.value, pre = a && s[a - 1] !== "\n" ? "\n" : ""; el.setRangeText(`${pre}[${hms(P.getCurrentTime())}] `, a, el.selectionEnd, "end"); el.focus(); el.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  // 글: 종류마다 따로 기억하고, 저장 전 글은 이 기기에 보관
+  const keep = () => { const b = {}; if (buf.lecture !== base()) b.lecture = buf.lecture; ["question", "thought"].forEach((k) => { if (buf[k].trim()) b[k] = buf[k]; }); if (Object.keys(b).length) drafts.save(DK, { b, ty, seen }); else drafts.clear(DK); };
+  const pick = (k) => { ty = k; el.value = buf[k]; el.placeholder = KINDS[k][2]; $("y-save").textContent = KINDS[k][1]; sheet.querySelectorAll("[data-yt]").forEach((x) => x.classList.toggle("on", x.dataset.yt === k)); times(); };
+  pick(ty); sheet.querySelectorAll("[data-yt]").forEach((b) => b.onclick = () => { pick(b.dataset.yt); keep(); });
+  el.oninput = () => { buf[ty] = el.value; keep(); times(); };
+  sheet.querySelectorAll("[data-yk]").forEach((b) => b.onclick = () => { const k = b.dataset.yk; tag.locs = tag.locs.includes(k) ? tag.locs.filter((x) => x !== k) : [...tag.locs, k]; b.classList.toggle("on"); });
+  regionSelect($("y-reg"), tag.region, false); $("y-reg").onchange = () => { tag.region = $("y-reg").value; };
+  const memos = () => { if (!alive()) return; const n = noteOf(id), l = memosOf(id).filter((c) => c !== n); $("y-memos").innerHTML = l.length ? `<span class="muted small">이 영상에서 적은 것</span>${l.map((c) => `<button class="chip lnkc" data-ym="${c.id}">${TYPES[c.type][0]} ${esc(cardTitle(c))}</button>`).join("")}` : ""; $("y-memos").querySelectorAll("[data-ym]").forEach((b) => b.onclick = () => openCard(S.cards.get(b.dataset.ym))); };
+  memos();
   $("y-save").onclick = () => busy($("y-save"), "저장 중…", async () => {
-    const txt = $("y-memo").value.trim(); if (!txt) return toast("메모를 먼저 적어 주세요", true);
-    const [first, ...rest] = txt.split("\n"), nm = nameOf(v.ch), link = `▶ ${v.t}\n${url}`, q = ty === "question";
-    const how = await saveCard(null, { type: ty, title: q ? first.trim() : ty === "lecture" ? v.t : "", body: q ? [rest.join("\n").trim(), link].filter(Boolean).join("\n\n") : `${txt}\n\n${link}`, locs: [], region: "", free: ["유튜브"], private: false,
-      answers: [], status: "open", star: false, lecture: q ? v.t : "", course: "", teacher: ty === "lecture" ? nm : "", round: "", links: [], history: [], yt: id });
+    const k = ty, txt = el.value.trim(), n = noteOf(id), link = `▶ ${v.t}\n${url}`, tags = { locs: [...tag.locs], region: tag.region };
+    if (!txt) return toast(k === "lecture" && n ? "노트를 지우려면 질문·강의 탭에서 노트를 열고 🗑를 눌러 주세요" : "내용을 먼저 적어 주세요", true);
+    const make = (x) => saveCard(null, { type: k, title: "", locs: tags.locs, region: tags.region, free: ["유튜브"], private: false, answers: [], status: "open", star: false, lecture: "", course: "", teacher: "", round: "", links: [], history: [], yt: id, ...x });
+    let how;
+    if (k === "lecture") how = n ? await saveCard(n, { body: `${txt}\n\n${link}`, ...tags }, seen) : await make({ title: v.t, body: `${txt}\n\n${link}`, teacher: nameOf(v.ch) });
+    else if (k === "question") { const [first, ...rest] = txt.split("\n"); how = await make({ title: first.trim(), body: [rest.join("\n").trim(), link].filter(Boolean).join("\n\n"), lecture: v.t, lec: n ? n.id : "" }); }
+    else how = await make({ body: `${txt}\n\n${link}` });
     if (!how) return;
-    drafts.clear(DK); if ($("y-memo")) $("y-memo").value = ""; toast(savedMsg(how, q || ty === "lecture" ? "❓ 질문·강의에 저장했어요" : `${TYPES[ty].join(" ")} 카드로 저장했어요`));
-    setTimeout(() => { if ($("y-memos")) { $("y-memos").innerHTML = memos(); bindM(); } }, 300);
+    if (k === "lecture") { seen = Date.now() + 1000; buf.lecture = txt; } else buf[k] = "";
+    if (alive() && ty === k) { el.value = buf[k]; times(); }
+    toast(savedMsg(how, k === "lecture" ? "📖 강의노트에 저장했어요" : k === "question" ? "❓ 질문에 저장했어요" : "💭 생각에 저장했어요"));
+    setTimeout(() => { keep(); memos(); UI.soft(); }, 300);
   });
 }
 function toggleLater(v) {

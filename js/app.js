@@ -8,6 +8,7 @@ import { $, S, UI, LS, LOCS, LOC, TYPES, isOwner, allCards, liveCards, byRecent,
 import { autoHTML, bindAuto } from "./auto.js";
 import { regionSelect, listHTML, searchText, whoOf, isOpenQ, isUntagged, regionOK, openCard, openQuick, bindHomeQuick, HOME_KEEP, critPanel, editCriteria } from "./cards.js";
 import { viewHojae, bindHojae, openHojae, isDue, newNewsAll, leaveMap, mapDirty } from "./hojae.js";
+import { viewQA, bindQA, lastQA } from "./qa.js";
 import { viewNews, bindNews, openNewsOf } from "./news.js";
 import { startYt, viewYt, bindYt, newVideos, openVideo } from "./yt.js";
 import { viewExcel, bindExcel, excelSearchHTML, bindExcelSearch, openUpload } from "./excelui.js";
@@ -143,7 +144,7 @@ function buildTabs() {
   $("tabs").innerHTML = `
     <a href="#/home" data-v="home">🏠 홈</a>
     <a href="#/report" data-v="report" class="owner-only">📝 임보작성</a>
-    <a href="#/type/question" data-v="type/question">❓ 질문·강의</a>
+    <a href="#/type/${lastQA()}" data-v="qa">❓ 질문·강의</a>
     <a href="#/loc/${lastLoc()}" data-v="loc">📍 입지</a>
     <a href="#/news" data-v="news" class="owner-only">📰 뉴스</a>
     <a href="#/yt" data-v="yt" class="owner-only">▶ 유튜브</a>
@@ -169,7 +170,7 @@ UI.render = () => {
   if (mapOn && !same) leaveMap();                       // 그리던 지도 그림이 있으면 먼저 물어봄
   mapOn = key === "loc/hojae" && S.hv.view === "map";
   document.querySelectorAll("#tabs a").forEach((a) => {
-    const on = a.dataset.v === (searching ? "?" : v === "grades" ? "report" : ["report", "loc"].includes(v) ? v : key);
+    const on = a.dataset.v === (searching ? "?" : v === "grades" ? "report" : v === "type" && p !== "thought" ? "qa" : ["report", "loc"].includes(v) ? v : key);
     if (on && !a.classList.contains("on")) setTimeout(() => a.scrollIntoView({ block: "nearest", inline: "center" }), 0);
     a.classList.toggle("on", on);
   });
@@ -181,6 +182,7 @@ UI.render = () => {
       a.classList.toggle("on", on);
     });
   }
+  if (v === "type" && p !== "thought") document.querySelector('#tabs a[data-v="qa"]').href = "#/type/" + (p === "lecture" ? p : "question");
   if (v === "report") S.rpBack = "";
   $("regionbar").classList.toggle("hidden", searching || v !== "loc");
   if ($("region").value !== S.region) $("region").value = S.region;
@@ -193,7 +195,7 @@ UI.render = () => {
   else if (v === "loc" && LOC[p]) html = viewLoc(p);
   else if (v === "news" && isOwner()) html = viewNews();
   else if (v === "yt" && isOwner()) html = viewYt();
-  else if (v === "type") html = p === "thought" ? viewThoughts() : viewQuestions();
+  else if (v === "type") html = p === "thought" ? viewThoughts() : viewQA(p === "lecture" ? "lecture" : "question");
   else if (v === "untagged") html = viewUntagged();
   else if (v === "excel" && p) html = viewExcel(p);
   else if (v === "trash" && isOwner()) html = viewTrash();
@@ -204,7 +206,7 @@ UI.render = () => {
   if (v === "loc" && S.rpBack && !searching) html = `<div class="note backbar"><a class="btn btn-small btn-gold-s" href="#/report/w">← 임보로 돌아가기</a> <span>쓰던 장표: ${esc(S.rpBack)}</span></div>` + html;
   drawContent(html, same);
   if (!same) { if (lastKey) window.scrollTo(0, 0); lastKey = key; }
-  bindContent(v, searching);
+  bindContent(v, p, searching);
 };
 
 // 홈
@@ -217,8 +219,8 @@ function viewHome() {
   return `
     <div class="tiles">
       <div class="tile"><b>${live.length}</b><span>전체 카드</span></div>
-      <a class="tile" href="#/type/question" data-qopen=""><b>${cnt((c) => c.type === "question" || c.type === "lecture")}</b><span>❓ 질문·강의</span></a>
       <a class="tile" href="#/type/question" data-qopen="open"><b>${cnt(isOpenQ)}</b><span>❓ 미해결 질문</span></a>
+      <a class="tile" href="#/type/lecture"><b>${cnt((c) => c.type === "lecture")}</b><span>📖 강의노트</span></a>
       <a class="tile" href="#/type/thought"><b>${cnt((c) => c.type === "thought")}</b><span>💭 생각</span></a>
       <a class="tile" href="#/untagged"><b>${cnt(isUntagged)}</b><span>🏷 꼬리표 없는 카드</span></a>
       <a class="tile" href="#/loc/hojae" data-hdue="1"><b>${cnt(isDue)}</b><span>🔔 확인할 호재</span></a>
@@ -250,49 +252,6 @@ function viewLoc(k) {
     ${waiting() || listHTML(other, null, "이 탭에 붙은 카드가 없어요.")}`;
 }
 
-// 질문·강의
-function questionRows() {
-  const f = S.qf, all = liveCards().filter((c) => c.type === "question" || c.type === "lecture");
-  let rows = all;
-  if (f.type) rows = rows.filter((c) => c.type === f.type);
-  if (f.status === "open") rows = rows.filter(isOpenQ);
-  if (f.status === "done") rows = rows.filter((c) => c.type === "question" && c.status === "done");
-  if (f.loc) rows = rows.filter((c) => (c.locs || []).includes(f.loc));
-  let terms = null;
-  if (f.text.trim()) { terms = parseQuery(f.text, S.synonyms); rows = rows.filter((c) => matchCard(c, terms, searchText(c)) != null); }
-  const keyOf = { date: (c) => c.updatedAt || c.createdAt || 0, title: cardTitle, who: whoOf, type: (c) => c.type, status: (c) => (c.type === "question" ? (c.status === "done" ? 1 : 0) : 2) }[f.sort] || ((c) => c.updatedAt);
-  rows = [...rows].sort((a, b) => { const x = keyOf(a), y = keyOf(b); return (typeof x === "string" ? x.localeCompare(y, "ko") : x - y) * f.dir || byRecent(a, b); });
-  const th = (k, label) => `<th data-sort="${k}" class="${f.sort === k ? "on" : ""}">${label}${f.sort === k ? (f.dir < 0 ? " ▼" : " ▲") : ""}</th>`;
-  const body = rows.map((c) => {
-    const t = TYPES[c.type];
-    const st = c.type === "question" ? (c.status === "done" ? `<span class="ok">✅ 해결</span>` : `<span class="warnt">❓ 미해결</span>`) : `<span class="muted">—</span>`;
-    return `<tr class="qrow" data-id="${c.id}">
-      <td class="c-type">${t[0]} ${t[1]}</td>
-      <td class="c-title">${c.star ? "⭐ " : ""}${terms ? highlight(cardTitle(c), terms) : esc(cardTitle(c))}${c.private ? " 🔒" : ""}${(c.answers || []).length ? ` <span class="muted">💬${c.answers.length}</span>` : ""}</td>
-      <td class="c-who">${esc(whoOf(c))}</td>
-      <td class="c-loc">${(c.locs || []).map((k) => LOC[k]?.n).filter(Boolean).join(", ") || `<span class="muted">—</span>`}</td>
-      <td class="c-st">${st}</td>
-      <td class="c-date">${fmtDate(c.updatedAt || c.createdAt)}</td></tr>`;
-  }).join("");
-  return `<div data-part="qrows">
-    <div class="filters"><span class="muted">${rows.length} / ${all.length}개</span>${f.type || f.status || f.loc || f.text ? `<button class="btn btn-small" id="qf-reset">필터 지우기</button>` : ""}</div>
-    ${rows.length ? `<div class="tablewrap"><table class="qt">
-      <thead><tr>${th("type", "종류")}${th("title", "제목")}${th("who", "답변자 · 강의")}<th>입지</th>${th("status", "상태")}${th("date", "날짜")}</tr></thead>
-      <tbody>${body}</tbody></table></div>`
-      : waiting() || `<div class="empty">${all.length ? "조건에 맞는 카드가 없어요." : "아직 질문이나 강의메모가 없어요.<br>궁금한 걸 바로 적어 두고, 답을 들으면 채워 넣으세요."}</div>`}</div>`;
-}
-function viewQuestions() {
-  const f = S.qf, openN = liveCards().filter(isOpenQ).length;
-  return `
-    <div class="head"><h2>❓ 질문·강의정리</h2><div class="btns">${isOwner() ? `<button class="btn btn-small" data-new="question">+ 질문</button><button class="btn btn-small" data-new="lecture">+ 강의메모</button>` : ""}</div></div>
-    <div class="filters">
-      <select data-f="type"><option value="">전체 종류</option><option value="question" ${f.type === "question" ? "selected" : ""}>❓ 질문</option><option value="lecture" ${f.type === "lecture" ? "selected" : ""}>📖 강의메모</option></select>
-      <select data-f="status"><option value="">전체 상태</option><option value="open" ${f.status === "open" ? "selected" : ""}>❓ 미해결만 (${openN})</option><option value="done" ${f.status === "done" ? "selected" : ""}>✅ 해결만</option></select>
-      <select data-f="loc"><option value="">전체 입지</option>${LOCS.map(([k, n, i]) => `<option value="${k}" ${f.loc === k ? "selected" : ""}>${i} ${n}</option>`).join("")}</select>
-      <input data-f="text" placeholder="목록 안에서 찾기" value="${esc(f.text)}">
-    </div>
-    ${questionRows()}`;
-}
 function viewThoughts() {
   const cards = liveCards().filter((c) => c.type === "thought").sort(byRecent);
   return `
@@ -334,7 +293,7 @@ function viewSearch() {
 }
 
 // ───────── 이벤트 연결 ─────────
-function bindContent(v, searching) {
+function cardClicks() {
   const c = $("content");
   c.querySelectorAll(".item[data-id]").forEach((el) => el.onclick = () => openCard(S.cards.get(el.dataset.id)));
   c.querySelectorAll("[data-bask]").forEach((b) => b.onclick = (e) => {
@@ -342,6 +301,10 @@ function bindContent(v, searching) {
     const cd = S.cards.get(b.dataset.bask);
     if (cd) openBasket({ kind: "card", id: cd.id, title: cardTitle(cd) }, defaultSec(cd));
   });
+}
+function bindContent(v, p, searching) {
+  const c = $("content");
+  cardClicks();
   c.querySelectorAll("[data-upload]").forEach((b) => b.onclick = () => openUpload({ locs: b.dataset.upload ? [b.dataset.upload] : [] }));
   c.querySelectorAll("[data-new]").forEach((b) => b.onclick = () => openCard(null, { type: b.dataset.new, locs: b.dataset.loc ? [b.dataset.loc] : [], region: b.dataset.loc && S.region ? S.region : "" }));
   const crit = $("crit-edit"); if (crit) crit.onclick = () => editCriteria(crit.dataset.k);
@@ -358,7 +321,7 @@ function bindContent(v, searching) {
     return;
   }
   c.querySelectorAll("[data-hdue]").forEach((a) => a.onclick = () => { S.hv.due = true; S.hv.view = "board"; });
-  c.querySelectorAll("[data-qopen]").forEach((a) => a.onclick = () => { S.qf = { ...S.qf, type: "", status: a.dataset.qopen, loc: "", text: "" }; });
+  c.querySelectorAll("[data-qopen]").forEach((a) => a.onclick = () => { S.qf = { ...S.qf, status: a.dataset.qopen, loc: "", text: "" }; });
   if ($("home-quick")) bindHomeQuick();                  // 모르는 주소로 들어와 홈이 보일 때도
   if (v === "loc") { bindHojae(); bindAuto(); }
   c.querySelectorAll("[data-nhojae]").forEach((a) => a.onclick = () => openNewsOf("#hojae"));
@@ -369,22 +332,7 @@ function bindContent(v, searching) {
   if (v === "grades") { bindGrades(); bindReportLinks(); }
   if (v === "trash") bindTrash();
   if (v === "settings") bindSettings();
-  if (v === "type") {
-    bindQ();
-    c.querySelectorAll("select[data-f]").forEach((s) => s.onchange = () => { S.qf[s.dataset.f] = s.value; UI.render(); });
-    const qft = c.querySelector("input[data-f=text]"); let tm;
-    if (qft) qft.oninput = () => { clearTimeout(tm); tm = setTimeout(() => { if (!qft.isConnected) return; S.qf.text = qft.value; drawPart(questionRows()); bindQ(); }, 180); };
-  }
-}
-function bindQ() {
-  const c = $("content");
-  c.querySelectorAll("tr.qrow").forEach((el) => el.onclick = () => openCard(S.cards.get(el.dataset.id)));
-  c.querySelectorAll("th[data-sort]").forEach((th) => th.onclick = () => {
-    const k = th.dataset.sort;
-    S.qf.dir = S.qf.sort === k ? -S.qf.dir : k === "date" ? -1 : 1;
-    S.qf.sort = k; UI.render();
-  });
-  const r = $("qf-reset"); if (r) r.onclick = () => { S.qf = { type: "", status: "", loc: "", text: "", sort: S.qf.sort, dir: S.qf.dir }; UI.render(); };
+  if (v === "type" && p !== "thought") bindQA(p === "lecture" ? "lecture" : "question", cardClicks);
 }
 
 // ───────── 위쪽 줄 ─────────
