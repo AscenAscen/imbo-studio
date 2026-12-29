@@ -7,7 +7,9 @@ import { $, S, UI, LS, LOCS, LOC, TYPES, isOwner, allCards, liveCards, byRecent,
   drawContent, drawPart, softDone, setKeep, toast, errText, askClose, modalOpen, modalDirty, hasUnsaved, netChip } from "./core.js";
 import { autoHTML, bindAuto } from "./auto.js";
 import { regionSelect, listHTML, searchText, whoOf, isOpenQ, isUntagged, regionOK, openCard, openQuick, bindHomeQuick, HOME_KEEP, critPanel, editCriteria } from "./cards.js";
-import { viewHojae, bindHojae, openHojae, viewNews, bindNews, isDue, newNewsAll, leaveMap, mapDirty } from "./hojae.js";
+import { viewHojae, bindHojae, openHojae, isDue, newNewsAll, leaveMap, mapDirty } from "./hojae.js";
+import { viewNews, bindNews, openNewsOf } from "./news.js";
+import { startYt, viewYt, bindYt, newVideos, openVideo } from "./yt.js";
 import { viewExcel, bindExcel, excelSearchHTML, bindExcelSearch, openUpload } from "./excelui.js";
 import { mergeRemote, flushAll, trashedReps, defaultSec } from "./report.js";
 import { viewReport, bindReport, openBasket, viewGrades, bindGrades, reportSearchHTML, bindReportLinks } from "./reportui.js";
@@ -69,7 +71,7 @@ const SETS = {
   hojae_stages: (d) => { S.hstages = J(d, null); }
 };
 const OWNER_SETS = {
-  news: (d) => { S.newsKw = J(d, []); },
+  news: (d) => { S.newsKw = J(d, []); S.newsEx = d && d.ex ? J({ json: d.ex }, []) : []; },
   news_status: (d) => { S.newsStatus = d; },
   report_tpl: (d) => { const t = J(d, null); S.reportTpl = Array.isArray(t) && t.length ? t : null; }
 };
@@ -116,7 +118,8 @@ function start() {
   if (isOwner()) {
     listen(F.collection(db, "imbo_reports"), "reports", (ch) => { if (ch.type === "removed") S.reports.delete(ch.doc.id); else mergeRemote(ch.doc.id, ch.doc.data()); },
       (err) => { S.loaded.reports = "err"; toast("임보를 불러오지 못했어요: " + errText(err), true); });
-    listen(F.collection(db, "imbo_news"), "news", (ch) => { if (ch.type === "removed") S.news.delete(ch.doc.id); else S.news.set(ch.doc.id, { id: ch.doc.id, ...ch.doc.data() }); }, () => {});
+    listen(F.query(F.collection(db, "imbo_news"), F.orderBy("pub", "desc"), F.limit(500)), "news", (ch) => { if (ch.type === "removed") S.news.delete(ch.doc.id); else S.news.set(ch.doc.id, { id: ch.doc.id, ...ch.doc.data() }); }, () => {});
+    startYt();
     F.onSnapshot(accessRef(), META, (s) => {
       if (!s.exists()) { if (!s.metadata.fromCache) F.setDoc(accessRef(), { viewers: [], createdAt: Date.now() }).catch(() => {}); return; }
       const v = s.data().viewers || []; if (JSON.stringify(v) !== JSON.stringify(S.viewers)) { S.viewers = v; UI.soft(); }
@@ -142,6 +145,8 @@ function buildTabs() {
     <a href="#/report" data-v="report" class="owner-only">📝 임보작성</a>
     <a href="#/type/question" data-v="type/question">❓ 질문·강의</a>
     <a href="#/loc/${lastLoc()}" data-v="loc">📍 입지</a>
+    <a href="#/news" data-v="news" class="owner-only">📰 뉴스</a>
+    <a href="#/yt" data-v="yt" class="owner-only">▶ 유튜브</a>
     <a href="#/type/thought" data-v="type/thought">💭 생각</a>
     <a href="#/settings" data-v="settings" class="owner-only">⚙ 설정</a>`;
   $("subtabs").innerHTML = LOCS.map(([k, n, i]) => `<a href="#/loc/${k}" data-v="${k}">${i} ${n}</a>`).join("");
@@ -153,7 +158,7 @@ $("inc-all").onchange = (e) => { S.incAll = e.target.checked; LS.set("imbo.incAl
 
 // ───────── 화면 그리기 ─────────
 UI.route = () => { const h = (location.hash || "#/home").slice(2).split("/"); return { v: h[0] || "home", p: h[1] || "" }; };
-Object.assign(UI, { openCard, openHojae, openBasket, clearSearch });
+Object.assign(UI, { openCard, openHojae, openBasket, openVideo, clearSearch });
 let lastKey = "", mapOn = false;
 UI.render = () => {
   softDone();
@@ -164,7 +169,7 @@ UI.render = () => {
   if (mapOn && !same) leaveMap();                       // 그리던 지도 그림이 있으면 먼저 물어봄
   mapOn = key === "loc/hojae" && S.hv.view === "map";
   document.querySelectorAll("#tabs a").forEach((a) => {
-    const on = a.dataset.v === (searching ? "?" : v === "grades" ? "report" : v === "news" ? "loc" : ["report", "loc"].includes(v) ? v : key);
+    const on = a.dataset.v === (searching ? "?" : v === "grades" ? "report" : ["report", "loc"].includes(v) ? v : key);
     if (on && !a.classList.contains("on")) setTimeout(() => a.scrollIntoView({ block: "nearest", inline: "center" }), 0);
     a.classList.toggle("on", on);
   });
@@ -187,6 +192,7 @@ UI.render = () => {
   else if (v === "loc" && p === "hojae") html = viewHojae();
   else if (v === "loc" && LOC[p]) html = viewLoc(p);
   else if (v === "news" && isOwner()) html = viewNews();
+  else if (v === "yt" && isOwner()) html = viewYt();
   else if (v === "type") html = p === "thought" ? viewThoughts() : viewQuestions();
   else if (v === "untagged") html = viewUntagged();
   else if (v === "excel" && p) html = viewExcel(p);
@@ -216,7 +222,7 @@ function viewHome() {
       <a class="tile" href="#/type/thought"><b>${cnt((c) => c.type === "thought")}</b><span>💭 생각</span></a>
       <a class="tile" href="#/untagged"><b>${cnt(isUntagged)}</b><span>🏷 꼬리표 없는 카드</span></a>
       <a class="tile" href="#/loc/hojae" data-hdue="1"><b>${cnt(isDue)}</b><span>🔔 확인할 호재</span></a>
-      ${isOwner() ? `<a class="tile" href="#/news"><b>${newNewsAll()}</b><span>📰 새 기사</span></a>` : ""}
+      ${isOwner() ? `<a class="tile" href="#/news"><b>${newNewsAll()}</b><span>📰 새 기사</span></a><a class="tile" href="#/yt"><b>${newVideos()}</b><span>▶ 새 영상</span></a>` : ""}
       ${isOwner() ? `<a class="tile" href="#/trash"><b>${trash}</b><span>🗑 휴지통</span></a>` : ""}
     </div>
     ${isOwner() ? `
@@ -355,7 +361,9 @@ function bindContent(v, searching) {
   c.querySelectorAll("[data-qopen]").forEach((a) => a.onclick = () => { S.qf = { ...S.qf, type: "", status: a.dataset.qopen, loc: "", text: "" }; });
   if ($("home-quick")) bindHomeQuick();                  // 모르는 주소로 들어와 홈이 보일 때도
   if (v === "loc") { bindHojae(); bindAuto(); }
-  if (v === "news") bindNews();
+  c.querySelectorAll("[data-nhojae]").forEach((a) => a.onclick = () => openNewsOf("#hojae"));
+  if (v === "news" && isOwner()) bindNews();
+  if (v === "yt" && isOwner()) bindYt();
   if (v === "excel") bindExcel();
   if (v === "report") bindReport();
   if (v === "grades") { bindGrades(); bindReportLinks(); }

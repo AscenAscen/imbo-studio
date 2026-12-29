@@ -26,7 +26,10 @@ function delayText(c) {
 }
 const newsOf = (id) => [...S.news.values()].filter((n) => (n.cards || []).includes(id));
 const newNewsOf = (id) => newsOf(id).filter((n) => n.status === "new").length;
-export const newNewsAll = () => [...S.news.values()].filter((n) => n.status === "new").length;
+// 기사가 걸린 키워드들 · 지금 보여 줄 기사인지 (제외 단어가 없고, 살아 있는 키워드나 호재에 걸린 것)
+export const newsKws = (n) => (Array.isArray(n.kws) && n.kws.length ? n.kws : [n.kw]);
+export const newsOK = (n) => { const t = String(n.title || "").toLowerCase(); return !S.newsEx.some((w) => t.includes(w.toLowerCase())) && (n.status === "used" || (n.cards || []).length > 0 || newsKws(n).some((k) => S.newsKw.includes(k))); };
+export const newNewsAll = () => [...S.news.values()].filter((n) => n.status === "new" && newsOK(n)).length;
 export function hojaeChip(c) {
   const out = [`<span class="chip hstage" style="--hc:${hColor(c)}">${esc(c.stage || "단계 없음")}</span>`];
   const regs = c.regions || [];
@@ -57,7 +60,7 @@ export function viewHojae() {
   else body = hojaeBoard(cards);
   return `
     <div class="head"><h2>🚀 호재</h2><div class="btns">
-      ${isOwner() ? `<a class="btn btn-small" href="#/news">📰 새 기사 ${newNewsAll()}</a><button class="btn btn-small" data-new="hojae">+ 호재 추가</button>` : ""}</div></div>
+      ${isOwner() ? `<a class="btn btn-small" href="#/news" data-nhojae>📰 새 기사 ${[...S.news.values()].filter((n) => n.status === "new" && (n.cards || []).length && newsOK(n)).length}</a><button class="btn btn-small" data-new="hojae">+ 호재 추가</button>` : ""}</div></div>
     ${critPanel("hojae", "예: 착공 이상만 임보에 반영 / 가격 선반영 여부를 꼭 본다")}
     <div class="filters">
       <div class="pills nomb">${[["", "전체"], ...Object.entries(HKINDS).map(([k, v]) => [k, v[0] + " " + v[1]])].map(([k, n]) => `<button class="pill ${hv.kind === k ? "on" : ""}" data-hkind="${k}">${n}</button>`).join("")}</div>
@@ -458,23 +461,24 @@ export function openHojae(card, preset = {}, draft = null) {
 }
 
 // ───────── 📰 뉴스 ─────────
-const newsRef = (id) => F.doc(db, "imbo_news", id);
+export const newsRef = (id) => F.doc(db, "imbo_news", id);
 const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? u : "#");
-function newsItemHTML(n) {
+export function newsItemHTML(n, tab = false) {
   const cards = (n.cards || []).map((id) => S.cards.get(id)).filter(Boolean);
   return `<div class="item news ${esc(n.status)}" data-nid="${esc(n.id)}">
     <div class="ic">${n.status === "new" ? "🆕" : n.status === "used" ? "🔗" : "📰"}</div>
     <div class="main">
       <a class="ttl lnk" target="_blank" rel="noopener" href="${esc(safeUrl(n.link))}" data-read="${esc(n.id)}">${esc(n.title)} ↗</a>
-      <div class="meta muted small">${esc(n.source || "")}${n.more ? ` <span class="chip" title="${esc((n.moreSrc || []).join(", "))}">같은 소식 ${n.more}곳 더</span>` : ""} · ${new Date(n.pub).toLocaleDateString("ko-KR")} · 검색어 "${esc(n.kw || "")}"
+      <div class="meta muted small">${esc(n.source || "")}${n.more ? ` <span class="chip" title="${esc((n.moreSrc || []).join(", "))}">같은 소식 ${n.more}곳 더</span>` : ""} · ${new Date(n.pub).toLocaleDateString("ko-KR")} · ${esc(newsKws(n).filter(Boolean).slice(0, 3).join(", "))}
         ${cards.map((c) => `<span class="chip">🚀 ${esc(c.title)}</span>`).join("")}</div>
     </div>
     <div class="side col">
-      ${n.status === "used" ? `<span class="ok small">출처로 씀</span>` : `<button class="btn btn-small" data-use="${esc(n.id)}">출처로 추가</button>`}
-      ${n.status !== "used" ? `<button class="btn btn-small" data-hide="${esc(n.id)}">관련 없음</button>` : ""}
+      ${tab ? `<button class="btn btn-small" data-nb="${esc(n.id)}" title="임보 장표에 담기">🧺 임보에</button><button class="btn btn-small" data-nm="${esc(n.id)}" title="내 생각을 메모 카드로">📝 메모</button>` : ""}
+      ${n.status === "used" ? `<span class="ok small">출처로 씀</span>` : !tab || cards.length ? `<button class="btn btn-small" data-use="${esc(n.id)}">${tab ? "🚀 출처로" : "출처로 추가"}</button>` : ""}
+      ${n.status !== "used" ? `<button class="btn btn-small" data-hide="${esc(n.id)}" title="이 기사를 목록에서 숨겨요">${tab ? "✕ 숨김" : "관련 없음"}</button>` : ""}
     </div></div>`;
 }
-function bindNewsButtons(root, inCard) {
+export function bindNewsButtons(root, inCard) {
   root.querySelectorAll("[data-read]").forEach((a) => a.onclick = () => {
     const n = S.news.get(a.dataset.read);
     if (n && n.status === "new") F.updateDoc(newsRef(n.id), { status: "read" }).catch(() => {});
@@ -507,31 +511,5 @@ function bindNewsButtons(root, inCard) {
       toast(savedMsg(how, `출처로 추가했어요 (${targets.map((t) => t.title).join(", ")})`));
       if (inCard) inCard(n.id, src);
     } catch (x) { toast("실패: " + errText(x), true); }
-  });
-}
-export function viewNews() {
-  const f = S.nf || "new";
-  const all = [...S.news.values()].sort((a, b) => b.pub - a.pub);
-  const list = all.filter((n) => f === "all" ? n.status !== "hidden" : f === "used" ? n.status === "used" : n.status === "new");
-  const st = S.newsStatus;
-  return `<div class="head"><h2>📰 호재 뉴스</h2><a class="btn btn-small" href="#/loc/hojae">← 호재</a></div>
-    <div class="note">${st && st.lastRun ? `마지막 자동 수집 (${st.via === "naver" ? "네이버" : "구글 뉴스"}): ${new Date(st.lastRun).toLocaleString("ko-KR")} · 검색어 ${st.kwCount}개 · 새 기사 ${st.added}건${st.merged ? ` · 같은 소식 ${st.merged}건 묶음` : ""}${st.error ? ` · ⚠ ${esc(st.error)}` : ""}` : "아직 자동 수집 기록이 없어요. GitHub → Actions → 호재 뉴스 자동 수집 → Run workflow 로 한 번 실행해 보세요."}
-      <br>매일 새벽 5시 30분에 호재 이름(또는 뉴스 검색어)과 설정의 추가 키워드로 찾아요. 제목·링크·날짜·언론사만 저장해요.</div>
-    <div class="pills">${[["new", `🆕 새 기사 ${all.filter((n) => n.status === "new").length}`], ["all", "전체"], ["used", "🔗 출처로 쓴 기사"]].map(([k, n]) => `<button class="pill ${f === k ? "on" : ""}" data-nf="${k}">${n}</button>`).join("")}
-      ${f === "new" && list.length ? `<button class="btn btn-small" id="news-allread">모두 읽음</button>` : ""}</div>
-    ${list.length ? `<div class="list newslist">${list.slice(0, 300).map(newsItemHTML).join("")}</div>${list.length > 300 ? `<p class="muted small">최근 300건만 보여요 (전체 ${list.length}건)</p>` : ""}` : `<div class="empty">기사가 없어요.</div>`}`;
-}
-export function bindNews() {
-  const c = $("content");
-  c.querySelectorAll("[data-nf]").forEach((b) => b.onclick = () => { S.nf = b.dataset.nf; UI.render(); });
-  if (c.querySelector(".newslist")) bindNewsButtons(c);
-  const ar = $("news-allread");
-  if (ar) ar.onclick = () => busy(ar, "", async () => {
-    const ids = [...S.news.values()].filter((n) => n.status === "new").map((n) => n.id);
-    try {
-      let how;
-      for (let i = 0; i < ids.length; i += 400) how = await commit(() => { const b = F.writeBatch(db); ids.slice(i, i + 400).forEach((id) => b.update(newsRef(id), { status: "read" })); return b.commit(); });
-      toast(savedMsg(how, "모두 읽음으로 바꿨어요"));
-    } catch (e) { toast("실패: " + errText(e), true); }
   });
 }

@@ -4,7 +4,7 @@ import { REGIONS, SIDOS, regionLabel, kinCodes } from "./regions.js";
 import { parseQuery, matchCard, snippet, highlight, esc } from "./search.js";
 import { todayKST } from "./backup.js";
 import { $, S, UI, LS, isOwner, liveCards, clone, LOCS, LOC, TYPES, EDITABLE_TYPES, COURSES, SOURCES, HKINDS, cardTitle, fmtDate, isStale,
-  openModal, closeModal, toast, errText, commit, savedMsg, busy, markDirty, drafts, draftBar, onDiscard, forget } from "./core.js";
+  openModal, closeModal, askClose, toast, errText, commit, savedMsg, busy, markDirty, drafts, draftBar, onDiscard, forget } from "./core.js";
 import { defaultSec, activeRep, LOC_OF_SLIDE } from "./report.js";
 import { hojaeChip } from "./hojae.js";
 import { whereAmI } from "./kakao.js";
@@ -200,7 +200,7 @@ export function openCard(card, preset = {}, draft = null) {
       <label class="chk"><input type="checkbox" id="c-private" ${c.private ? "checked" : ""}> 🔒 나만 보기 <span class="muted">(허용한 사람에게 안 보여요)</span></label>
     </div>
     <div class="sheet-f">
-      ${card ? `<button class="btn danger" id="c-del">🗑</button><button class="btn" id="c-bask">🧺 담기</button>` : ""}
+      ${card ? `<button class="btn danger" id="c-del">🗑</button><button class="btn" id="c-bask">🧺 담기</button>${card.yt ? `<button class="btn" id="c-yt">▶ 영상</button>` : ""}` : ""}
       <span class="spacer"></span>
       <button class="btn" data-close>취소</button>
       <button class="btn btn-gold-s" id="c-save">저장</button>
@@ -338,6 +338,7 @@ export function openCard(card, preset = {}, draft = null) {
   sheet.querySelectorAll("textarea").forEach((ta) => ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) doSave(); }));
   const del = $("c-del");
   if (del) del.onclick = async () => { if (await updateCard(card.id, { deleted: true, deletedAt: Date.now() }, "휴지통으로 옮겼어요 (30일 보관)")) { quit(); closeModal(); } };
+  const yb = $("c-yt"); if (yb) yb.onclick = () => { if (askClose()) UI.openVideo(card.yt, { id: card.yt, t: card.lecture || card.title || "유튜브 영상", ch: "", p: 0, d: 0 }); };
   const bk = $("c-bask");
   if (bk) bk.onclick = () => { closeModal(); UI.openBasket({ kind: "card", id: card.id, title: cardTitle(card) }, defaultSec(card)); };
   setTimeout(() => { const el = card ? $("c-body") : $("c-title"); if (el) el.focus(); }, 50);

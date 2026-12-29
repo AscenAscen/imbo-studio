@@ -1,10 +1,10 @@
 """임보 스튜디오 — 호재 뉴스 자동 수집
 
-호재 카드의 '뉴스 검색어'(없으면 호재 이름)와 설정의 추가 키워드로
+호재 카드의 '뉴스 검색어'(없으면 호재 이름)와 뉴스 탭에 등록한 키워드로
 뉴스를 찾아 (네이버 API HUB 키가 있으면 네이버, 없으면 구글 뉴스 RSS — 키 필요 없음) 기사 제목·링크·날짜·언론사만 Firestore(imbo_news)에 저장합니다.
 기사 본문은 저장하지 않습니다. 90일 지난 기사 중 '출처로 추가'하지 않은 것은 지웁니다.
 
-· 한 기사가 여러 호재의 검색어에 걸리면 그 호재 모두에 연결합니다.
+· 한 기사가 여러 호재·키워드에 걸리면 모두에 연결합니다. 제외 단어가 제목에 있으면 모으지 않습니다.
 · 언론사만 다른 같은 소식은 한 건으로 묶고 몇 곳에서 더 났는지(more · moreSrc)만 적습니다.
 """
 import email.utils, hashlib, html, json, os, re, sys, time, urllib.parse
@@ -13,8 +13,8 @@ import xml.etree.ElementTree as ET
 import requests
 
 DAYS_KEEP = 90        # 이 기간이 지난 기사는 정리
-DAYS_FRESH = 30       # 이보다 오래된 기사는 새로 넣지 않음
-DAYS_LOOK = 45        # 새 기사를 견줘 볼 지난 기사 기간
+DAYS_FRESH = 14       # 이보다 오래된 기사는 새로 넣지 않음
+DAYS_LOOK = 19        # 새 기사를 견줘 볼 지난 기사 기간
 DAYS_SAME = 4         # 이 날수 안에 난 비슷한 제목이면 같은 소식으로 봄
 SAME = 0.5            # 제목이 이만큼 비슷하면 같은 소식 (0~1)
 MAX_KW = 80           # 한 번에 찾는 검색어 수 (네이버 하루 25,000회 한도 안쪽)
@@ -158,7 +158,7 @@ def naver(kw, cid, secret):
 def google(kw):
     """구글 뉴스 RSS (키 필요 없음)"""
     r = requests.get("https://news.google.com/rss/search",
-                     params={"q": kw, "hl": "ko", "gl": "KR", "ceid": "KR:ko"},
+                     params={"q": f"{kw} when:{DAYS_FRESH}d", "hl": "ko", "gl": "KR", "ceid": "KR:ko"},
                      headers={"User-Agent": "Mozilla/5.0 (imbo-studio news)"}, timeout=20)
     r.raise_for_status()
     out = []
@@ -228,6 +228,10 @@ def main():
         extra = json.loads(st.get("json") or "[]")
     except ValueError:
         extra = []
+    try:
+        ban = [str(w).strip().lower() for w in json.loads(st.get("ex") or "[]") if str(w).strip()]      # 제목에 있으면 모으지 않을 말
+    except ValueError:
+        ban = []
     for w in extra:
         if str(w).strip():
             kws.setdefault(str(w).strip(), set())
@@ -250,17 +254,22 @@ def main():
                 pub = int(email.utils.parsedate_to_datetime(it.get("pub")).timestamp() * 1000)
             except Exception:
                 pub = now
-            if pub < fresh_limit:
+            if pub < fresh_limit or any(w in it["title"].lower() for w in ban):
                 continue
             i = hashlib.sha1(link.encode()).hexdigest()[:24]
-            f = found.setdefault(i, {"title": it["title"], "link": link, "source": it.get("source") or source_of(link), "pub": pub, "at": now, "kw": kw, "cards": set(), "status": "new"})
+            f = found.setdefault(i, {"title": it["title"], "link": link, "source": it.get("source") or source_of(link), "pub": pub, "at": now, "kw": kw, "kws": [], "cards": set(), "status": "new"})
             f["cards"] |= cards
+            f["kws"].append(kw)
         time.sleep(0.15)
 
     # ② 지난 기사와 견줘서: 이미 있으면 호재만 더하고, 같은 소식이면 묶고, 아니면 새로 넣음
+    def mark(d):
+        return json.dumps([sorted(d["cards"]), sorted(d["kws"]), d["more"]])
+
     def prep(d):
+        d["kws"] = set(d.get("kws") or [d.get("kw") or ""])
         d["cards"], d["more"], d["moreSrc"], d["seen"] = set(d.get("cards") or []), int(d.get("more") or 0), list(d.get("moreSrc") or []), list(d.get("seen") or [])
-        d["g"], d["p"], d["_was"] = grams(d["title"], words), places(d["title"]), json.dumps([sorted(d["cards"]), d["more"]])
+        d["g"], d["p"], d["_was"] = grams(d["title"], words), places(d["title"]), mark(d)
         return d
 
     old = {}
@@ -273,6 +282,7 @@ def main():
 
     def join(rep, d, i):
         rep["cards"] |= d["cards"]
+        rep["kws"] |= d["kws"]
         rep["more"] += 1 + d.get("more", 0)
         rep["seen"] = (rep["seen"] + [i])[-80:]
         for x in [d.get("source")] + d.get("moreSrc", []):
@@ -300,6 +310,7 @@ def main():
             r = next((d for d in live if i in d["seen"]), None) or old.get(i)
             if r:
                 r["cards"] |= f["cards"]
+                r["kws"] |= set(f["kws"])
             continue
         d = prep(f)
         r = twin(d, live)
@@ -313,12 +324,12 @@ def main():
     for d in live:
         if d.get("_new"):
             data = {k: d[k] for k in ("title", "link", "source", "pub", "at", "kw", "status")}
-            data["cards"] = sorted(d["cards"])
+            data["cards"], data["kws"] = sorted(d["cards"]), sorted(d["kws"])
             if d["more"]:
                 data.update(more=d["more"], moreSrc=d["moreSrc"], seen=d["seen"])
             added += 1 if fs.create(f"imbo_news/{d['_id']}", data) else 0
-        elif d["_was"] != json.dumps([sorted(d["cards"]), d["more"]]):
-            fs.update(f"imbo_news/{d['_id']}", {"cards": sorted(d["cards"]), **({"more": d["more"], "moreSrc": d["moreSrc"], "seen": d["seen"]} if d["more"] else {})})
+        elif d["_was"] != mark(d):
+            fs.update(f"imbo_news/{d['_id']}", {"cards": sorted(d["cards"]), "kws": sorted(d["kws"]), **({"more": d["more"], "moreSrc": d["moreSrc"], "seen": d["seen"]} if d["more"] else {})})
 
     # 오래된 기사 정리 (출처로 쓴 기사는 남김)
     removed = 0

@@ -42,7 +42,7 @@ export const S = {
   q: "", qType: "",
   qf: { type: "", status: "", loc: "", text: "", sort: "date", dir: -1 },
   xdata: new Map(), xAll: false, xLoading: new Set(),
-  news: new Map(), hstages: null, newsKw: [], newsStatus: null, nf: "new",
+  news: new Map(), hstages: null, newsKw: [], newsEx: [], newsStatus: null, nf: "new",
   hv: { kind: "", view: "board", due: false, drawId: "" },
   xt: { id: "", sheet: 0, q: "", sort: -1, dir: 1, page: 0, regionOnly: true },
   maintained: false, warn: null, lastBackup: null, backupMeta: null,

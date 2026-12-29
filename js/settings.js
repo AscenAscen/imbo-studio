@@ -130,9 +130,8 @@ export function viewSettings() {
 
     <div class="panel"><h3>📰 뉴스 자동 수집</h3>
       <p>${S.newsStatus && S.newsStatus.lastRun ? `🟢 마지막 수집: <b>${new Date(S.newsStatus.lastRun).toLocaleString("ko-KR")}</b> · 새 기사 ${S.newsStatus.added}건${S.newsStatus.merged ? ` · 같은 소식 ${S.newsStatus.merged}건은 묶음` : ""}${S.newsStatus.error ? ` <span class="bad">⚠ ${esc(S.newsStatus.error)}</span>` : ""}` : "🟡 아직 수집 기록이 없어요 (GitHub → Actions → 호재 뉴스 자동 수집 → Run workflow)"}</p>
-      <p class="muted">호재 카드 이름(또는 카드의 뉴스 검색어)은 자동으로 찾아요. 그 밖에 찾고 싶은 말을 한 줄에 하나씩 적어 주세요.</p>
-      ${S.setOk.news ? `<textarea id="news-kw" rows="4" class="inp wide" data-keep="set:news" data-unsaved placeholder="안양 재건축&#10;평촌 리모델링">${esc(S.newsKw.join("\n"))}</textarea>
-      <div class="row savebar"><button class="btn" id="news-kw-save">저장</button><a class="btn" href="#/news">📰 기사 보기</a></div>` : wait}
+      <p class="muted">호재 카드 이름(또는 카드의 뉴스 검색어)과 📰 뉴스 탭에 등록한 키워드 ${S.newsKw.length}개로 찾아요.</p>
+      <div class="row"><a class="btn" href="#/news">📰 뉴스 탭에서 키워드 관리</a></div>
     </div>
 
     <div class="panel"><h3>🚀 호재 단계</h3>
@@ -186,10 +185,6 @@ export function bindSettings() {
     try { const how = await commit(() => F.setDoc(setRef(id), { json: JSON.stringify(value) })); after(); forget(...keys); toast(savedMsg(how, msg)); UI.render(); }
     catch (e) { toast("저장 실패: " + errText(e), true); }
   });
-  const nk = $("news-kw-save"); if (nk) nk.onclick = () => {
-    const kws = [...new Set($("news-kw").value.split(/[\n,]/).map((x) => x.trim()).filter(Boolean))];
-    save(nk, "news", kws, ["set:news"], () => { S.newsKw = kws; }, `추가 키워드 ${kws.length}개 저장했어요`);
-  };
   const HK = ["set:hst-traffic", "set:hst-dev", "set:hst-other"], hs = $("hst-save");
   if (hs) {
     hs.onclick = () => {

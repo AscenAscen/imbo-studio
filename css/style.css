@@ -653,3 +653,30 @@ button.lnk { background: none; border: 0; padding: 0; color: #9FD0FF; text-decor
 @media (max-width: 700px) {
   .regionbar .subtabs { flex: 1 0 100%; } .brow { min-height: 42px; } .brow input { width: 22px; height: 22px; } .rp-nm { flex: 1 1 60%; font-size: 14px; } .rp-head.wr .spacer { display: none; } .bgo .btn { width: 100%; justify-content: center; }
 }
+
+/* ---------- 17단계: 뉴스 탭 · 유튜브 탭 (2026.12) ---------- */
+body[data-view="yt"] main { max-width: 1280px; } body[data-view="news"] main { max-width: 1000px; }
+.kwl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 7px 0 9px; } .kwc { display: inline-flex; align-items: center; font-size: 13px; padding: 4px 6px 4px 11px; }
+.kwc .x { min-width: 26px; min-height: 24px; } .nman .row .inp, .yset .row .inp { flex: 1; min-width: 0; } .nman .mt, .yset .mt { margin-top: 14px; }
+.nbad { border-color: rgba(229,138,123,.6); color: var(--text); } .nkw .pill b, .pills .pill b { font-weight: 700; } .nst { align-items: center; }
+.ytat { margin: -6px 0 12px; }
+.ytg { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+.ytc { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); overflow: hidden; display: flex; flex-direction: column; } .ytc:hover { border-color: var(--gold-dim); }
+.ytt { position: relative; display: block; width: 100%; padding: 0; border: 0; background: #0a1512; aspect-ratio: 16 / 9; } .ytt img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ytd { position: absolute; right: 6px; bottom: 6px; background: rgba(0,0,0,.82); color: #fff; font-size: 12px; padding: 1px 6px; border-radius: 5px; } .ytd.live { background: #C0392B; }
+.ytn { position: absolute; left: 6px; top: 6px; background: var(--gold); color: #10221D; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 5px; }
+.ytb { padding: 9px 11px 11px; display: flex; flex-direction: column; gap: 6px; flex: 1; } .ytb .row { margin-top: auto; gap: 6px; }
+.ytl { border: 0; background: none; color: var(--text); text-align: left; padding: 0; font: inherit; font-size: 14px; font-weight: 600; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ytc.seen .ytt img { opacity: .55; } .ytc.seen .ytl { color: var(--muted); font-weight: 500; }
+.ythd > span { min-width: 0; font-size: 15px; line-height: 1.45; }
+.ytv { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(260px, 1fr); gap: 16px; } .ytf { aspect-ratio: 16 / 9; background: #000; border-radius: 10px; overflow: hidden; align-self: start; } .ytf iframe { width: 100%; height: 100%; border: 0; display: block; }
+.ytm { display: flex; flex-direction: column; gap: 9px; min-width: 0; } .ytm textarea { flex: 1; width: 100%; resize: vertical; min-height: 120px; }
+.steps { list-style: none; padding: 0; margin: 12px 0; display: flex; flex-direction: column; gap: 10px; counter-reset: s; } .steps li { counter-increment: s; position: relative; padding-left: 36px; line-height: 1.7; font-size: 14px; } .steps li::before { content: counter(s); position: absolute; left: 0; top: 1px; width: 25px; height: 25px; border-radius: 50%; background: var(--gold); color: #10221D; font-weight: 700; display: grid; place-items: center; font-size: 13px; }
+.steps code { background: var(--bg); padding: 2px 7px; border-radius: 6px; word-break: break-all; }
+@media (max-width: 760px) { .ytv { grid-template-columns: minmax(0, 1fr); } .ytm textarea { min-height: 100px; } }
+@media (max-width: 700px) {
+  .ytg { grid-template-columns: minmax(0, 1fr); gap: 10px; } .ytc { flex-direction: row; } .ytt { width: 42%; flex: none; aspect-ratio: auto; min-height: 104px; } .ytb { min-width: 0; padding: 8px 10px; }
+  body[data-view="news"] .item.news { flex-wrap: wrap; } body[data-view="news"] .item.news .side.col { flex-direction: row; flex-wrap: wrap; flex-basis: 100%; }
+  .nkw { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .nkw .pill { white-space: nowrap; flex: none; }
+}
+@media (min-width: 701px) { body[data-view="news"] .item.news { align-items: center; } body[data-view="news"] .item.news .side.col { flex-direction: row; flex: none; } #sheet:has(.ytv) { max-width: 1120px; width: calc(100vw - 32px); } }
